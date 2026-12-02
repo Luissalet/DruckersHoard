@@ -76,6 +76,19 @@ def test_apps_down_and_unknown_entries_are_told_apart(monkeypatch):
     assert by["ledger"] == "not_found" and by["people"] == "not_found"
 
 
+@pytest.mark.parametrize(("lang", "expected"), [
+    ("es", "People respondió sin nombre para este id."),
+    ("en", "People answered without a name for this id."),
+])
+def test_reference_worker_keeps_response_language(monkeypatch, lang, expected):
+    engagement = _engagement()
+    Bus(monkeypatch, {("people", "get_person"): ok({"person": {}})})
+    response = TestClient(app).get(f"/api/engagements/{engagement['id']}/refs", headers={"X-Lang": lang})
+    assert response.status_code == 200
+    person = next(item for item in response.json()["items"] if item["ref"]["app"] == "people")
+    assert person["live"]["detail"] == expected
+
+
 def test_pointer_forms_and_unsupported_apps():
     assert links.ident("hoard://atlas/file/abc") == "abc" and links.ident("atlas:xyz") == "xyz" and links.ident(" 5 ") == "5"
     assert links.atlas_id({"atlas": {"app": "atlas", "id": "q"}}) == "q"

@@ -1,5 +1,7 @@
 """Commercial decisions, change-order report, proposal templates and DOCX, and synonyms per engagement."""
+import hashlib
 import io
+from pathlib import Path
 import zipfile
 
 import pytest
@@ -187,6 +189,16 @@ def test_docx_proposal_is_valid_deterministic_and_refused_with_internal_names(tm
     engagements.set_settings({"denylist": ["Informe"]})
     with pytest.raises(DruckerError):
         proposal.proposal(e["id"], "docx", "es")
+
+
+def test_docx_exports_keep_the_contents_returned_by_the_tool():
+    e = _full_engagement("design")
+    base = {"engagement_id": e["id"], "format": "docx", "lang": "en"}
+    first = tools.call("drucker_proposal", {**base, "template": "report"})
+    second = tools.call("drucker_proposal", {**base, "template": "training"})
+    assert first["sha256"] != second["sha256"]
+    for result in (first, second):
+        assert hashlib.sha256(Path(result["path"]).read_bytes()).hexdigest() == result["sha256"]
 
 
 def test_template_and_docx_through_the_routes_and_the_tool():

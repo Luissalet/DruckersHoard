@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date, timedelta
 
 from . import engagements, texts
@@ -186,7 +187,7 @@ def engagement_refs(engagement_id):
         for where, ref, hint in found:
             key = (str(ref.get("app")).lower(), ident(ref.get("id")), hint.get("date"), hint.get("amount"))
             if key not in futures:
-                futures[key] = pool.submit(resolve, ref, hint)
+                futures[key] = pool.submit(copy_context().run, resolve, ref, hint)
         for key, fut in futures.items():
             try:
                 seen[key] = fut.result()

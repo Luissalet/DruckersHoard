@@ -5,13 +5,19 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from zipfile import ZipFile
+
+import httpx
 
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
 from drucker import tools
-from drucker.app import app
+from drucker.app import app, token
+from drucker.hoard_link import where
 from helpers import make_files
 
 EXPECTED = {"drucker_engagements", "drucker_engagement_get", "drucker_engagement_save", "drucker_item_save", "drucker_item_delete",
@@ -34,10 +40,88 @@ def test_health_and_token_file_created_at_start(client, data_dir):
 
 def test_ui_and_static_are_served(client):
     html = client.get("/").text
-    assert 'data-hoard-app="drucker"' in html and "Oficina de encargos" in html or "Drucker" in html
+    assert 'data-hoard-app="drucker"' in html and "Oficina de encargos" in html
     assert client.get("/static/app.js").status_code == 200 and client.get("/static/hoard-theme.css").status_code == 200
     assert client.get("/api/copilot/launcher.js").status_code == 200
-    assert client.get("/api/copilot/info").status_code in (200, 503)       # 503 only because no Faustus is configured here
+    assert client.get("/api/copilot/info").status_code == 200
+
+
+def test_copilot_info_only_probes_on_explicit_recheck(client, monkeypatch):
+    address = "http://127.0.0.1:9"
+    placement_calls = []
+    probe_paths = []
+
+    def candidates(*args, **kwargs):
+        placement_calls.append(True)
+        return [address]
+
+    def respond(request):
+        probe_paths.append(request.url.path)
+        return httpx.Response(200, json={"contract_version": 1})
+
+    async_client = httpx.AsyncClient
+
+    def fake_client(**kwargs):
+        return async_client(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(where, "faustus_urls", candidates)
+    monkeypatch.setattr(httpx, "AsyncClient", fake_client)
+
+    plain = client.get("/api/copilot/info")
+    assert plain.status_code == 200 and plain.json()["app_id"] == "drucker"
+    assert plain.json()["settings_url"] is None and plain.json()["destination"] == "unknown"
+    assert not placement_calls and not probe_paths
+
+    refreshed = client.get("/api/copilot/info?recheck=1")
+    assert refreshed.status_code == 200 and refreshed.json()["settings_url"] == address + "/studio/settings"
+    assert refreshed.json()["destination"] == "pc"
+    assert client.get("/api/copilot/info").json() == refreshed.json()
+    assert len(placement_calls) == 1
+    assert probe_paths == ["/api/hoard-copilot/capabilities"]
+
+
+def test_agent_call_keeps_health_responsive(client, monkeypatch):
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_tool(name, arguments):
+        entered.set()
+        assert release.wait(10)
+        return "finished"
+
+    monkeypatch.setattr(tools, "call", slow_tool)
+    headers = {"Authorization": f"Bearer {token()}"}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        run = pool.submit(client.post, "/api/agent/call", headers=headers, json={"name": "drucker_engagements"})
+        try:
+            assert entered.wait(5)
+            health = pool.submit(client.get, "/api/health")
+            assert health.result(timeout=3).json()["service"] == "drucker-hoard"
+            assert not run.done()
+        finally:
+            release.set()
+        assert run.result(timeout=5).json()["result"] == "finished"
+
+
+def test_download_keeps_the_contents_of_each_package(client, tmp_path):
+    files = make_files(tmp_path)
+    engagement = client.post("/api/engagements", json={"name": "Package revisions"}).json()
+    deliverable = client.post(f"/api/engagements/{engagement['id']}/deliverables", json={"name": "Report"}).json()
+    base = f"/api/deliverables/{deliverable['id']}"
+    assert client.post(f"{base}/versions", json={"file_ref": files["source.json"]}).status_code == 200
+
+    ids = []
+    for instructions in ("First instructions", "Second instructions"):
+        response = client.post(f"{base}/package", json={"version": 1, "spec": {"instructions": instructions, "limitations": ["Fixture"]}})
+        assert response.json()["ready"]
+        ids.append(response.json()["id"])
+
+    assert ids[0] != ids[1]
+    for package_id, expected in zip(ids, ("First instructions", "Second instructions")):
+        download = client.get(f"/api/packages/{package_id}/zip")
+        assert download.status_code == 200
+        with ZipFile(BytesIO(download.content)) as archive:
+            assert archive.read("INSTRUCTIONS.md").decode().strip() == expected
 
 
 def test_full_rest_flow(client, tmp_path):

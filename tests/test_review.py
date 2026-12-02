@@ -1,8 +1,10 @@
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 
-from drucker import engagements, review
+from drucker import db, engagements, review
 from drucker.errors import DruckerError
 
 
@@ -20,6 +22,23 @@ def desk(tmp_path):
 def test_versions_are_numbered_and_hashed(desk):
     assert [v["n"] for v in desk["versions"]] == [1, 2, 3, 4]
     assert desk["versions"][0]["sha256"] == hashlib.sha256(b"uno").hexdigest() and desk["versions"][0]["hash_source"] == "computed"
+
+
+def test_concurrent_versions_get_distinct_numbers(desk, monkeypatch):
+    start = Barrier(2, timeout=5)
+    generate_id = db.new_id
+
+    def concurrent_id():
+        start.wait()
+        return generate_id()
+
+    monkeypatch.setattr(db, "new_id", concurrent_id)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writes = [pool.submit(review.add_version, desk["id"], f"https://example.invalid/{i}") for i in range(2)]
+        for write in writes:
+            write.result(timeout=10)
+
+    assert [v["n"] for v in review.desk(desk["id"])["versions"]] == [1, 2, 3, 4, 5, 6]
 
 
 def test_declared_hash_must_match_file(tmp_path):

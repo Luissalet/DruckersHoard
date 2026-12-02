@@ -1,10 +1,12 @@
 """Reproducible delivery package: verify the parts, then write a manifest and a zip. Not ready if any check fails."""
 from __future__ import annotations
 
-import io
+import hashlib
 import json
 import re
+import shutil
 import zipfile
+from contextlib import ExitStack
 from pathlib import Path
 
 from . import db, links, review, texts
@@ -135,10 +137,6 @@ def verify(spec: dict, version_info: dict | None = None) -> dict:
             "limitations": limits, "data_sources": [s for s in sources if isinstance(s, dict)]}
 
 
-def _slug(text):
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-") or "item"
-
-
 def _manifest(result, ctx):
     entries = []
     taken = set()
@@ -196,30 +194,32 @@ def build(deliverable_id, version, spec, build_zip=True):
         result["ready"] = False
     ctx = {"engagement": eng["name"], "deliverable": d["name"], "version": v["n"], "version_sha256": v["sha256"]}
     manifest = _manifest(result, ctx)
+    pid = db.new_id() if build_zip else None
     zip_path = None
-    if result["ready"] and build_zip:
-        out = db.data_dir() / "packages" / d["engagement_id"] / f"{_slug(d['name'])}-v{v['n']}"
-        out.mkdir(parents=True, exist_ok=True)
-        zip_path = out / "package.zip"
-        _write_zip(zip_path, result, manifest)
-        problem = _verify_zip(zip_path, manifest)
-        if problem:
-            zip_path.unlink(missing_ok=True)
-            zip_path = None
-            result["ready"] = manifest["ready"] = False
-            result["checks"].append({"id": "zip_roundtrip", "label": texts.tr("p.zip"), "ok": False, "detail": problem})
-        else:
-            (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
-            result["checks"].append({"id": "zip_roundtrip", "label": texts.tr("p.zip"), "ok": True, "detail": ""})
-    pid = None
-    if build_zip:  # verifying alone leaves no trace
-        pid = db.new_id()
-        with db.connect() as conn:
-            conn.execute("INSERT INTO packages(id,version_id,ready,manifest,zip_path,created) VALUES(?,?,?,?,?,?)",
-                         (pid, v["id"], int(result["ready"]), db.dumps(manifest), str(zip_path) if zip_path else None, db.now()))
-            db.log(conn, d["engagement_id"], "create", "package", pid,
-                   "h.pkg_ready" if result["ready"] else "h.pkg_not_ready", {"name": d["name"], "n": v["n"]},
-                   {"failed": [c["id"] for c in result["checks"] if not c["ok"]]})
+    with ExitStack() as cleanup:
+        if result["ready"] and pid:
+            out = db.data_dir() / "packages" / d["engagement_id"] / pid
+            out.mkdir(parents=True)
+            cleanup.callback(shutil.rmtree, out, ignore_errors=True)
+            zip_path = out / "package.zip"
+            _write_zip(zip_path, result, manifest)
+            problem = _verify_zip(zip_path, manifest)
+            if problem:
+                zip_path = None
+                result["ready"] = manifest["ready"] = False
+                result["checks"].append({"id": "zip_roundtrip", "label": texts.tr("p.zip"), "ok": False, "detail": problem})
+            else:
+                (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+                result["checks"].append({"id": "zip_roundtrip", "label": texts.tr("p.zip"), "ok": True, "detail": ""})
+        if pid:  # verifying alone leaves no trace
+            with db.connect() as conn:
+                conn.execute("INSERT INTO packages(id,version_id,ready,manifest,zip_path,created) VALUES(?,?,?,?,?,?)",
+                             (pid, v["id"], int(result["ready"]), db.dumps(manifest), str(zip_path) if zip_path else None, db.now()))
+                db.log(conn, d["engagement_id"], "create", "package", pid,
+                       "h.pkg_ready" if result["ready"] else "h.pkg_not_ready", {"name": d["name"], "n": v["n"]},
+                       {"failed": [c["id"] for c in result["checks"] if not c["ok"]]})
+        if zip_path is not None:
+            cleanup.pop_all()
     return {"id": pid, "ready": result["ready"], "checks": result["checks"], "manifest": manifest,
             "zip_path": str(zip_path) if zip_path else None,
             "failed": [c for c in result["checks"] if not c["ok"]]}
@@ -232,27 +232,32 @@ def verify_only(deliverable_id, version, spec):
 
 def _write_zip(zip_path, result, manifest):
     by_src = {(f["role"], f["ref"]): f for f in result["files"] if f.get("actual_sha256")}
-    members = {e["arcname"]: Path(by_src[(e["role"], e["source_path"])]["path"]).read_bytes() for e in manifest["files"]}
-    members["INSTRUCTIONS.md"] = (result["instructions_text"] + "\n").encode("utf-8")
+    files = {e["arcname"]: by_src[(e["role"], e["source_path"])] for e in manifest["files"]}
+    members = {"INSTRUCTIONS.md": (result["instructions_text"] + "\n").encode("utf-8")}
     members["LIMITATIONS.md"] = (f"# {texts.tr('p.limitations_title')}\n\n" + "\n".join(f"- {l}" for l in result["limitations"]) + "\n").encode("utf-8")
     members["data-sources.json"] = json.dumps(result["data_sources"], ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8")
     members["manifest.json"] = json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
-        for name in sorted(members):
+        for name in sorted(files.keys() | members.keys()):
             info = zipfile.ZipInfo(name, FIXED_TIME)  # fixed timestamps: same inputs, same bytes
             info.compress_type = zipfile.ZIP_DEFLATED
-            z.writestr(info, members[name])
+            if name in files:
+                info.file_size = files[name]["size"]
+                with files[name]["path"].open("rb") as source, z.open(info, "w") as member:
+                    shutil.copyfileobj(source, member)
+            else:
+                z.writestr(info, members[name])
 
 
 def _verify_zip(zip_path, manifest):
-    import hashlib
     try:
         with zipfile.ZipFile(zip_path) as z:
             if z.testzip():
                 return texts.tr("p.zip_corrupt")
             for e in manifest["files"]:
-                if hashlib.sha256(z.read(e["arcname"])).hexdigest() != e["sha256"]:
-                    return texts.tr("p.zip_differs", name=e["arcname"])
+                with z.open(e["arcname"]) as member:
+                    if hashlib.file_digest(member, "sha256").hexdigest() != e["sha256"]:
+                        return texts.tr("p.zip_differs", name=e["arcname"])
             for needed in ("manifest.json", "INSTRUCTIONS.md", "LIMITATIONS.md"):
                 if needed not in z.namelist():
                     return texts.tr("p.zip_missing", name=needed)

@@ -262,11 +262,12 @@ def validate_format(path: Path, fmt: str | None = None) -> tuple[bool | None, st
     """(True, detail) valid, (False, reason) broken, (None, note) no validator for this format."""
     fmt = fmt or FORMATS.get(path.suffix.lower())
     try:
-        data = path.read_bytes()
+        with path.open("rb") as handle:
+            if fmt is None:
+                return None, texts.tr("v.no_validator")
+            data = handle.read()
     except OSError as error:
         return False, texts.tr("v.cannot_read", why=error.strerror or error)
-    if fmt is None:
-        return None, texts.tr("v.no_validator")
     if not data:
         return False, texts.tr("v.empty")
     try:

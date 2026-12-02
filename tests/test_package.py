@@ -1,4 +1,5 @@
 import json
+import tracemalloc
 import zipfile
 from pathlib import Path
 
@@ -111,6 +112,60 @@ def test_same_inputs_give_identical_zip_bytes(setup):
     first = open(a, "rb").read()
     b = package.build(d["id"], 1, spec)["zip_path"]
     assert first == open(b, "rb").read()
+
+
+def test_partial_zip_is_removed_when_writing_fails(setup, monkeypatch):
+    d, _, spec, _ = setup
+
+    def fail_after_writing(path, result, manifest):
+        path.write_bytes(b"partial")
+        raise OSError("write failed")
+
+    monkeypatch.setattr(package, "_write_zip", fail_after_writing)
+    with pytest.raises(OSError, match="write failed"):
+        package.build(d["id"], 1, spec)
+    assert not list((db.data_dir() / "packages").rglob("package.zip"))
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM packages").fetchone()[0] == 0
+
+
+def test_failed_package_record_does_not_leave_files_or_change_prior_package(setup, monkeypatch):
+    d, _, spec, _ = setup
+    first = package.build(d["id"], 1, spec)
+    original_zip = Path(first["zip_path"])
+    original_content = original_zip.read_bytes()
+
+    def fail_history(*args):
+        raise OSError("history write failed")
+
+    monkeypatch.setattr(db, "log", fail_history)
+    with pytest.raises(OSError, match="history write failed"):
+        package.build(d["id"], 1, {**spec, "instructions": "Revised instructions"})
+
+    assert original_zip.read_bytes() == original_content
+    assert list((db.data_dir() / "packages").rglob("package.zip")) == [original_zip]
+    with db.connect() as conn:
+        assert [row["id"] for row in conn.execute("SELECT id FROM packages")] == [first["id"]]
+
+
+def test_package_streams_files_without_a_format_validator(setup):
+    d, _, spec, tmp = setup
+    asset = tmp / "large.asset"
+    size = 16 * 1024 * 1024
+    with asset.open("wb") as handle:
+        handle.truncate(size)
+
+    tracemalloc.start()
+    try:
+        result = package.build(d["id"], 1, {**spec, "exports": [str(asset)]})
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert result["ready"], result["failed"]
+    with zipfile.ZipFile(result["zip_path"]) as archive:
+        assert archive.getinfo("exports/large.asset").file_size == size
+    assert peak < size // 2, f"Package build peaked at {peak} bytes for a {size}-byte asset"
 
 
 def test_unknown_deliverable():

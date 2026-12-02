@@ -123,10 +123,11 @@ def add_version(deliverable_id, file_ref, sha256=None, note=""):
         if digest and digest != computed:
             raise err("e.sha_mismatch", extra={"declared": digest, "computed": computed})
         digest, source = computed, "computed"
+    vid = db.new_id()
     with db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")  # Reserve the write transaction before reading the next version number.
         d = _eng_of_deliverable(conn, deliverable_id)
         n = conn.execute("SELECT COALESCE(MAX(n),0)+1 FROM versions WHERE deliverable_id=?", (deliverable_id,)).fetchone()[0]
-        vid = db.new_id()
         conn.execute("INSERT INTO versions(id,deliverable_id,n,file_ref,sha256,hash_source,note,created) VALUES(?,?,?,?,?,?,?,?)",
                      (vid, deliverable_id, n, db.dumps(ref), digest, source, note or "", db.now()))
         db.log(conn, d["engagement_id"], "create", "version", vid, "h.version_added", {"name": d["name"], "n": n},

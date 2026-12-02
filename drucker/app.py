@@ -66,7 +66,7 @@ def agent_tools():
 
 
 @app.post("/api/agent/call")
-async def agent_call(request: Request, body: dict[str, Any] = Body(...)):
+def agent_call(request: Request, body: dict[str, Any] = Body(...)):
     if not check_bearer(request.headers.get("authorization"), token()):
         return JSONResponse({"ok": False, "error": texts.tr("e.bad_token")}, status_code=401)
     name = body.get("name") or body.get("tool")

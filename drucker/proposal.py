@@ -7,6 +7,7 @@ import re
 
 from . import db, docx_out, engagements, texts
 from .errors import err
+from .hoard_link.atomic import write_bytes_atomic
 from .scope import fold
 from .templates import TEMPLATES, TYPES
 
@@ -190,10 +191,11 @@ def proposal(engagement_id, fmt="json", lang=None, denylist=None, template=None)
         return draft
     if fmt == "docx":
         data = docx_file(draft)
-        folder = db.data_dir() / "proposals" / engagement_id
-        folder.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(data).hexdigest()
+        folder = db.data_dir() / "proposals" / engagement_id / digest
         path = folder / ("propuesta.docx" if draft["lang"] == "es" else "proposal.docx")
-        path.write_bytes(data)
+        if not path.is_file() or path.read_bytes() != data:
+            write_bytes_atomic(path, data)
         return {"format": "docx", "title": draft["title"], "path": str(path), "size": len(data),
-                "sha256": hashlib.sha256(data).hexdigest(), "counts": draft["counts"], "template": draft["template"]}
+                "sha256": digest, "counts": draft["counts"], "template": draft["template"]}
     return {"format": fmt, "title": draft["title"], "content": render(draft, fmt), "counts": draft["counts"], "template": draft["template"]}
