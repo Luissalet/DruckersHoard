@@ -101,5 +101,34 @@
     },
     "agent_contract": false
   },
-  "skills": {"slugs": ["engagement-proposal-and-delivery", "writing-plans", "pretask-interview", "docs-release-review", "studio-drucker-engagement-brief"], "limit": 5}
+  "skills": {"slugs": ["engagement-proposal-and-delivery", "writing-plans", "pretask-interview", "docs-release-review", "studio-drucker-engagement-brief"], "limit": 5},
+  "x-knowledge": {
+    "writes": [],
+    "catalog": {
+      "engine": "sqlite",
+      "path": "{DATA_DIR}/drucker.db",
+      "tables": [
+        "deliverables",
+        "engagements",
+        "items",
+        "versions"
+      ],
+      "hidden_columns": [
+        "deliverables.name",
+        "engagements.budget_max",
+        "engagements.budget_min",
+        "engagements.client_name",
+        "engagements.client_ref",
+        "engagements.denylist",
+        "engagements.name",
+        "engagements.notes",
+        "engagements.origin",
+        "items.body",
+        "versions.file_ref",
+        "versions.note",
+        "versions.sha256"
+      ]
+    },
+    "events": []
+  }
 }
