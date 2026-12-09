@@ -98,3 +98,7 @@ Las pruebas usan carpetas de datos temporales, respuestas simuladas de otras app
 ## Skills para los agentes que se conectan
 
 El bloque `skills` de `faustus-plugin.json` solicita `engagement-proposal-and-delivery`, `writing-plans`, `pretask-interview`, `docs-release-review` y `studio-drucker-engagement-brief`. Si el puente MCP tiene skills en su colección local, las anuncia al conectar, las ofrece como prompts y expone `skills_list`, `skill_read`, `skills_library` y `skills_assign`. Gestiona la selección desde la pestaña Skills del Hub. Usa `DRUCKER_DATA_DIR` si el puente debe buscar su colección de skills en otra carpeta. Para desactivar las skills, usa `HOARD_SKILLS=0`.
+
+## Memoria central
+
+El bloque `x-knowledge` del manifiesto declara los tipos de escritura en la memoria central (ninguno) y los eventos que se pueden indexar (ninguno). El catálogo de solo lectura puede consultar `deliverables`, `engagements`, `items`, `versions`.

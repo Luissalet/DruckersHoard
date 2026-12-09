@@ -98,3 +98,7 @@ Tests use temporary data folders, simulated replies from other apps and generate
 ## Skills for the agents that connect
 
 The `skills` block of `faustus-plugin.json` requests `engagement-proposal-and-delivery`, `writing-plans`, `pretask-interview`, `docs-release-review` and `studio-drucker-engagement-brief`. When the MCP bridge has a populated local skills shelf, it names available skills on connection, offers them as prompts and exposes `skills_list`, `skill_read`, `skills_library` and `skills_assign`. Manage the selection from the Hub’s Skills tab. Use `DRUCKER_DATA_DIR` if the bridge must look for its skills shelf in a different directory. Set `HOARD_SKILLS=0` to disable the skills feature.
+
+## Central memory
+
+The manifest's `x-knowledge` block declares central-memory writes (none) and events available for indexing (none). Its read-only catalog can read `deliverables`, `engagements`, `items`, `versions`.
