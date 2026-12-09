@@ -78,6 +78,16 @@
   },
   "notes": "Explicit startup only. MCP stdio is a bridge: tools/list needs no running app; tools/call forwards to the app on 127.0.0.1 with the token the app writes to its data folder (data/mcp-token). Start the app first. Copilot uses the canonical family relay.",
   "x-family": {
+    "open": [
+      {
+        "uri": "hoard://drucker/engagement/{id}",
+        "path": "/#/encargos/{id}"
+      },
+      {
+        "uri": "hoard://drucker/deliverable/{id}",
+        "path": "/#/revision/{id}"
+      }
+    ],
     "isolated_instance": {
       "data_env": "DRUCKER_DATA",
       "argv": [

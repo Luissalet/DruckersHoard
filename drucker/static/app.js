@@ -52,7 +52,16 @@ async function route() {
     if (page === "encargos") return id ? await fileView(id) : await listView();
     if (page === "comparar") return await compareView();
     if (page === "propuesta") return await proposalView();
-    if (page === "revision") return await reviewView();
+    if (page === "revision") {
+      // #/revision/<deliverable id> (where hoard://drucker/deliverable/<id> opens): select it and its engagement, then keep
+      // the plain address so the pickers on the desk stay in charge.
+      if (id) {
+        const d = await api("/api/deliverables/" + encodeURIComponent(decodeURIComponent(id)));
+        ctx.engagement = d.engagement_id; ctx.deliverable = d.id;
+        history.replaceState(null, "", "#/revision");
+      }
+      return await reviewView();
+    }
     if (page === "paquete") return await packageView();
     location.hash = "#/encargos";
   } catch (e) { main.innerHTML = `<div class="errbox">${esc(t("err_load"))} ${esc(e.message)}</div>`; }

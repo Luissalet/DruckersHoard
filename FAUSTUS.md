@@ -26,6 +26,8 @@ Verificación: 137 pruebas pytest (`python -m pytest -q`), incluido el puente st
 
 Límites: horas por reglas, no por modelo; verificación de formatos estructural; URL remotas no verificables y punteros de Atlas solo con Atlas en marcha; sin autenticación en la UI. Ver README.es.md.
 
+Direcciones: `hoard://drucker/engagement/<id>` abre `/#/encargos/<id>` y `hoard://drucker/deliverable/<id>` abre `/#/revision/<id>` (`x-family.open` del manifiesto; pruebas en `tests/test_open_uri.py`). No hay «Relacionado en la familia»: el nombre del cliente y el del encargo no salen de la app.
+
 ## Skills for the agents that connect
 
 This app carries procedures from the skill library of the family's workspace for the agents that connect to it: `engagement-proposal-and-delivery`, `writing-plans`, `pretask-interview`, `docs-release-review`. They are named in what an agent reads on connecting, read with `skills_list` and `skill_read`, searched and assigned with `skills_library` and `skills_assign`, and offered as prompts. The person chooses them on the skills page (`/api/agent/skills/page`) or in the hub's Skills tab; the `skills` block of `faustus-plugin.json` holds what the app asks for by default.
