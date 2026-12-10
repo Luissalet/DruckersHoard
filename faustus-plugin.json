@@ -86,6 +86,14 @@
       {
         "uri": "hoard://drucker/deliverable/{id}",
         "path": "/#/revision/{id}"
+      },
+      {
+        "uri": "hoard://drucker/item/{id}",
+        "path": "/#/item/{id}"
+      },
+      {
+        "uri": "hoard://drucker/version/{id}",
+        "path": "/#/version/{id}"
       }
     ],
     "isolated_instance": {

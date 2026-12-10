@@ -20,7 +20,8 @@ from drucker.app import app, token
 from drucker.hoard_link import where
 from helpers import make_files
 
-EXPECTED = {"drucker_engagements", "drucker_engagement_get", "drucker_engagement_save", "drucker_item_save", "drucker_item_delete",
+EXPECTED = {
+    "drucker_address_resolve", "drucker_related","drucker_engagements", "drucker_engagement_get", "drucker_engagement_save", "drucker_item_save", "drucker_item_delete",
             "drucker_history", "drucker_scope_compare", "drucker_proposal", "drucker_review", "drucker_deliverable_save",
             "drucker_version_add", "drucker_comment_add", "drucker_comment_status", "drucker_deliver_select", "drucker_package_verify",
             "drucker_package", "drucker_settings", "drucker_example", "drucker_bands_suggest", "drucker_refs_resolve", "drucker_synonyms",

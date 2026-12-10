@@ -26,7 +26,7 @@ Verificación: 137 pruebas pytest (`python -m pytest -q`), incluido el puente st
 
 Límites: horas por reglas, no por modelo; verificación de formatos estructural; URL remotas no verificables y punteros de Atlas solo con Atlas en marcha; sin autenticación en la UI. Ver README.es.md.
 
-Direcciones: `hoard://drucker/engagement/<id>` abre `/#/encargos/<id>` y `hoard://drucker/deliverable/<id>` abre `/#/revision/<id>` (`x-family.open` del manifiesto; pruebas en `tests/test_open_uri.py`). No hay «Relacionado en la familia»: el nombre del cliente y el del encargo no salen de la app.
+Direcciones: `hoard://drucker/engagement/<id>`, `deliverable/<id>`, `item/<id>` y `version/<id>`. `GET /api/family/address/{kind}/{object_id}` resuelve el destino. `GET /api/family/related` usa el título guardado de un entregable de un encargo activo o en pausa cuando el título tiene al menos dos términos distintivos.
 
 ## Skills for the agents that connect
 

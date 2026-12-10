@@ -59,6 +59,11 @@ export const TEXT = {
     refs_differs: "difiere de lo guardado", refs_reload: "Volver a comprobar",
     pkg_atlas_hint: "Puedes usar punteros de Atlas (atlas:id): se pide a Atlas la ruta y el hash actuales.",
     err_load: "No se pudo cargar. Recarga para reintentar.",
+    sections: "Secciones", tab_assumption: "Supuestos", tab_question: "Preguntas",
+    copy_address: "Copiar dirección", address_copied: "Dirección copiada.", address_copy_failed: "No se pudo copiar la dirección.",
+    related_short: "Relacionado", family_arrived: "Abierto desde la familia:", family_missing: "Este elemento ya no está",
+    family_private: "Elemento privado: no se consulta la memoria.", family_slow: "Sigue buscando…",
+    family_stopped: "La memoria central no está en marcha.", family_error: "La memoria central no ha podido contestar.",
   },
   en: {
     tagline: "Engagement office", nav_eng: "Engagements", nav_cmp: "Compare scope", nav_prop: "Proposal", nav_rev: "Review", nav_pkg: "Package",
@@ -120,5 +125,10 @@ export const TEXT = {
     refs_differs: "differs from what is stored", refs_reload: "Check again",
     pkg_atlas_hint: "You can use Atlas pointers (atlas:id): Atlas is asked for the current path and hash.",
     err_load: "Could not load. Reload to retry.",
+    sections: "Sections", tab_assumption: "Assumptions", tab_question: "Questions",
+    copy_address: "Copy address", address_copied: "Address copied.", address_copy_failed: "Could not copy the address.",
+    related_short: "Related", family_arrived: "Opened from the family:", family_missing: "This item is no longer available",
+    family_private: "Private item: the memory is not asked.", family_slow: "Still looking…",
+    family_stopped: "The central memory is not running.", family_error: "The central memory could not answer.",
   },
 };

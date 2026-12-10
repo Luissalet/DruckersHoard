@@ -1,4 +1,5 @@
 import { TEXT } from "/static/i18n.js";
+import { hoardLinks } from "/api/family/uri-links.js";
 
 const main = document.getElementById("main");
 let lang = (() => { try { return localStorage.getItem("drucker-lang"); } catch { return null; } })() || (navigator.language || "es").slice(0, 2);
@@ -8,11 +9,48 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const $ = (sel, root = main) => root.querySelector(sel);
 const $$ = (sel, root = main) => [...root.querySelectorAll(sel)];
 const ctx = { page: "", engagement: null, deliverable: null };
+let routeRevision = 0;
+let arrivedHash;
+let arrivalTimer;
+
+const pathId = (id) => encodeURIComponent(id);
+const linkedText = (value) => '<hoard-links describe="false">' + esc(value) + '</hoard-links>';
+
+function copyAddress(kind, id) {
+  const uri = "hoard://drucker/" + kind + "/" + pathId(id);
+  return '<button class="small" type="button" data-copy-address="' + esc(uri) + '">' + esc(t("copy_address")) + '</button>';
+}
+
+main.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-copy-address]");
+  if (!button) return;
+  try {
+    await navigator.clipboard.writeText(button.dataset.copyAddress);
+    toast(t("address_copied"));
+  } catch {
+    fail(new Error(t("address_copy_failed")));
+  }
+});
+
+function focusAt(target) {
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+}
+
+function markArrival(target, title) {
+  if (!target || arrivedHash === location.hash) return;
+  arrivedHash = location.hash;
+  target.setAttribute("data-hoard-arrived", "");
+  focusAt(target);
+  clearTimeout(arrivalTimer);
+  arrivalTimer = setTimeout(() => target.removeAttribute("data-hoard-arrived"), 4000);
+  document.getElementById("arrival-status").textContent = t("family_arrived") + " " + title;
+}
 
 async function api(path, method = "GET", body) {
   const res = await fetch(path, { method, headers: { "X-Lang": lang, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : await res.text();
-  if (!res.ok) { const e = new Error(data.error || data.detail || res.statusText); e.data = data; throw e; }
+  if (!res.ok) { const e = new Error(data.error || data.detail || res.statusText); e.data = data; e.status = res.status; throw e; }
   return data;
 }
 let toastTimer;
@@ -32,10 +70,14 @@ const shortHash = (h) => (h ? h.slice(0, 10) + "…" : t("hash_unknown"));
 // ---------- shell
 function shell() {
   document.documentElement.lang = lang;
+  document.title = "Drucker’s Hoard · " + t("tagline");
   document.getElementById("tagline").textContent = t("tagline");
+  document.getElementById("nav").setAttribute("aria-label", t("sections"));
+  document.querySelector(".lang").setAttribute("aria-label", t("lang"));
   $$("[data-lang]", document).forEach((b) => b.setAttribute("aria-pressed", b.dataset.lang === lang));
   const routes = [["encargos", "nav_eng"], ["comparar", "nav_cmp"], ["propuesta", "nav_prop"], ["revision", "nav_rev"], ["paquete", "nav_pkg"]];
-  const cur = location.hash.split("/")[1] || "encargos";
+  const page = location.hash.split("/")[1] || "encargos";
+  const cur = { item: "encargos", version: "revision" }[page] || page;
   document.getElementById("nav").innerHTML = routes.map(([r, k]) => `<a href="#/${r}"${cur === r ? ' aria-current="page"' : ""}>${esc(t(k))}</a>`).join("") + `<a href="/docs">${esc(t("api"))}</a>`;
 }
 document.addEventListener("click", (e) => {
@@ -46,25 +88,55 @@ window.addEventListener("hashchange", route);
 
 async function route() {
   shell();
-  const [, page = "encargos", id] = location.hash.split("/");
+  const revision = ++routeRevision;
+  const [, page = "encargos", rawId] = location.hash.split("/");
+  if (arrivedHash !== location.hash) {
+    arrivedHash = undefined;
+    document.getElementById("arrival-status").textContent = "";
+  }
   ctx.page = page;
+  const exact = rawId && ["encargos", "revision", "item", "version"].includes(page);
   try {
-    if (page === "encargos") return id ? await fileView(id) : await listView();
+    const id = exact ? pathId(decodeURIComponent(rawId)) : "";
+    if (page === "encargos" || page === "item") {
+      if (!id && page === "encargos") return await listView();
+      const item = page === "item" ? await api("/api/family/address/item/" + id) : null;
+      if (revision !== routeRevision) return;
+      ctx.page = "encargos";
+      if (item) tab = item.kind;
+      const e = await fileView(item ? pathId(item.engagement_id) : id, revision);
+      const target = item ? $('[data-item-id="' + CSS.escape(decodeURIComponent(id)) + '"]') : $("#engagement-title");
+      if (e) markArrival(target, item ? target?.cells[0].textContent : e.name);
+      return;
+    }
     if (page === "comparar") return await compareView();
     if (page === "propuesta") return await proposalView();
-    if (page === "revision") {
-      // #/revision/<deliverable id> (where hoard://drucker/deliverable/<id> opens): select it and its engagement, then keep
-      // the plain address so the pickers on the desk stay in charge.
-      if (id) {
-        const d = await api("/api/deliverables/" + encodeURIComponent(decodeURIComponent(id)));
-        ctx.engagement = d.engagement_id; ctx.deliverable = d.id;
-        history.replaceState(null, "", "#/revision");
+    if (page === "revision" || page === "version") {
+      const version = page === "version" ? await api("/api/family/address/version/" + id) : null;
+      const deliverableId = version ? pathId(version.deliverable_id) : id;
+      const d = deliverableId ? await api("/api/deliverables/" + deliverableId) : null;
+      if (revision !== routeRevision) return;
+      ctx.page = "revision";
+      if (d) {
+        ctx.engagement = d.engagement_id;
+        ctx.deliverable = d.id;
       }
-      return await reviewView();
+      if (!await reviewView(d, revision) || !d) return;
+      const target = version ? $('[data-version-id="' + CSS.escape(decodeURIComponent(id)) + '"]') : $("#deliverable-title");
+      markArrival(target, version ? d.name + " · " + t("version") + " " + version.n : d.name);
+      return;
     }
     if (page === "paquete") return await packageView();
     location.hash = "#/encargos";
-  } catch (e) { main.innerHTML = `<div class="errbox">${esc(t("err_load"))} ${esc(e.message)}</div>`; }
+  } catch (e) {
+    if (revision !== routeRevision) return;
+    if (exact && (e.status === 404 || e instanceof URIError)) {
+      main.innerHTML = '<h1>' + esc(t("family_missing")) + '</h1><p><a href="#/encargos">' + esc(t("back")) + '</a></p>';
+      main.focus();
+      return;
+    }
+    main.innerHTML = '<div class="errbox" role="alert">' + esc(t("err_load")) + ' ' + esc(e.message) + '</div>';
+  }
 }
 
 async function engagementPicker(selected, onChange, extra = "") {
@@ -75,12 +147,15 @@ async function engagementPicker(selected, onChange, extra = "") {
 
 // ---------- Encargos: list
 async function listView() {
+  const revision = routeRevision;
   ctx.engagement = null;
+  ctx.deliverable = null;
   const list = await api("/api/engagements");
+  if (revision !== routeRevision) return;
   main.innerHTML = `<h1>${esc(t("engagements"))}</h1><p class="intro">${esc(t("people_note"))}</p>
   <div class="bar"><button id="ex">${esc(t("load_example"))}</button></div>
   <div class="scroll"><table><thead><tr><th>${esc(t("name"))}</th><th>${esc(t("client"))}</th><th>${esc(t("status"))}</th><th>${esc(t("budget"))}</th><th>${esc(t("milestones"))}</th></tr></thead><tbody>
-  ${list.map((e) => `<tr class="click" data-id="${e.id}" tabindex="0"><td>${esc(e.name)}</td><td>${esc(e.client_name)}</td><td><span class="chip">${esc(t("s_" + e.status))}</span></td><td class="num">${budgetText(e)}</td><td class="num">${e.milestones}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">${esc(t("none"))}</td></tr>`}
+  ${list.map((e) => `<tr class="click"><td><a href="#/encargos/${pathId(e.id)}">${esc(e.name)}</a></td><td>${esc(e.client_name)}</td><td><span class="chip">${esc(t("s_" + e.status))}</span></td><td class="num">${budgetText(e)}</td><td class="num">${e.milestones}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">${esc(t("none"))}</td></tr>`}
   </tbody></table></div>
   <h2>${esc(t("new_eng"))}</h2><form id="new" class="grid">
     <label>${esc(t("name"))}<input name="name" required /></label><label>${esc(t("client"))}<input name="client_name" /></label>
@@ -88,7 +163,7 @@ async function listView() {
     <label>${esc(t("currency"))}<input name="currency" value="EUR" maxlength="3" /></label>
     <label class="wide">${esc(t("origin"))}<textarea name="origin"></textarea></label>
     <div><button class="primary">${esc(t("create"))}</button></div></form>`;
-  $$("tr.click").forEach((r) => { const go = () => (location.hash = "#/encargos/" + r.dataset.id); r.onclick = go; r.onkeydown = (e) => e.key === "Enter" && go(); });
+  $$("tr.click").forEach((row) => row.addEventListener("click", (event) => { if (!event.target.closest("a")) $("a", row).click(); }));
   $("#ex").onclick = guard(async () => { const e = await api("/api/example/load", "POST"); location.hash = "#/encargos/" + e.id; });
   $("#new").onsubmit = guard(async (ev) => { ev.preventDefault(); const e = await api("/api/engagements", "POST", formBody(ev.target)); location.hash = "#/encargos/" + e.id; });
 }
@@ -101,6 +176,8 @@ function formBody(form) {
 
 // ---------- Encargos: file
 const KINDS = {
+  assumption: { cols: ["text"], fields: [["text", "text"]] },
+  question: { cols: ["text"], fields: [["text", "text"]] },
   scope: { cols: ["title", "status", "origin", "deliverable"], fields: [["title", "text"], ["detail", "text"], ["status", "select", ["proposed", "agreed", "done", "dropped"]], ["origin", "select", ["initial", "agreement", "change"]], ["deliverable", "text"]] },
   milestone: { cols: ["title", "due", "status"], fields: [["title", "text"], ["due", "date"], ["status", "select", ["planned", "in_progress", "done", "late", "blocked"]], ["note", "text"]] },
   material: { cols: ["title", "kind", "ref"], fields: [["title", "text"], ["kind", "select", ["path", "url", "atlas", "note"]], ["ref", "text"], ["note", "text"]] },
@@ -111,12 +188,16 @@ const KINDS = {
 const FIELD_LABEL = { ledger_id: "ledger_ref", origin: "origin_f", hours: "hours_f", part: "part_f", family: "family_f", option: "option_f", units: "units_f" };
 let tab = "scope";
 
-async function fileView(id) {
-  ctx.engagement = id;
-  const e = await api("/api/engagements/" + id);
-  const tabs = ["scope", "milestone", "material", "decision", "effort", "deliverables", "payment", "changes", "refs", "history"];
-  const types = (await api("/api/templates")).templates;
-  main.innerHTML = `<p><a href="#/encargos">← ${esc(t("back"))}</a></p><h1>${esc(e.name)}</h1><p class="intro">${esc(t("people_note"))}</p>
+async function fileView(id, revision = routeRevision) {
+  const [e, templateList] = await Promise.all([api("/api/engagements/" + id), api("/api/templates")]);
+  if (revision !== routeRevision) return;
+  ctx.engagement = e.id;
+  ctx.deliverable = null;
+  const tabs = ["scope", "milestone", "material", "decision", "effort", "assumption", "question", "deliverables", "payment", "changes", "refs", "history"];
+  const types = templateList.templates;
+  main.innerHTML = `<p><a href="#/encargos">← ${esc(t("back"))}</a></p>
+  <div class="detail-title"><h1 id="engagement-title" tabindex="-1">${esc(e.name)}</h1>${copyAddress("engagement", e.id)}</div>
+  <p class="intro">${esc(t("people_note"))}</p>
   <form id="head" class="grid">
     <label>${esc(t("name"))}<input name="name" value="${esc(e.name)}" required /></label>
     <label>${esc(t("client"))}<input name="client_name" value="${esc(e.client_name)}" /></label>
@@ -129,7 +210,8 @@ async function fileView(id) {
     <label class="wide">${esc(t("origin"))}<textarea name="origin">${esc(e.origin)}</textarea></label>
     <label class="wide">${esc(t("notes"))}<textarea name="notes">${esc(e.notes)}</textarea></label>
     <div class="bar"><button class="primary">${esc(t("save"))}</button><button type="button" id="del" class="danger">${esc(t("delete"))}</button></div></form>
-  <div class="tabs" role="tablist">${tabs.map((k) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${esc(t("tab_" + k))}</button>`).join("")}</div><div id="pane"></div>`;
+  <div class="tabs" role="tablist" aria-label="${esc(t("sections"))}">${tabs.map((k) => `<button role="tab" id="tab-${k}" data-tab="${k}" aria-controls="pane" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}">${esc(t("tab_" + k))}</button>`).join("")}</div>
+  <div id="pane" role="tabpanel" tabindex="0" aria-labelledby="tab-${tab}"></div>`;
   $("#head").onsubmit = guard(async (ev) => {
     ev.preventDefault();
     const f = new FormData(ev.target), body = {};
@@ -140,37 +222,60 @@ async function fileView(id) {
     await api("/api/engagements/" + id, "PUT", body); toast(t("saved")); await fileView(id);
   });
   $("#del").onclick = guard(async () => { if (confirm(t("delete") + "?")) { await api("/api/engagements/" + id, "DELETE"); location.hash = "#/encargos"; } });
-  $$("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; fileView(id).catch(fail); }));
+  const buttons = $$("[data-tab]");
+  const selectTab = (choice) => {
+    tab = choice.dataset.tab;
+    buttons.forEach((button) => {
+      button.setAttribute("aria-selected", button === choice);
+      button.tabIndex = button === choice ? 0 : -1;
+    });
+    $("#pane").setAttribute("aria-labelledby", choice.id);
+    pane(e).catch(fail);
+  };
+  buttons.forEach((button, index) => {
+    button.onclick = () => selectTab(button);
+    button.onkeydown = (event) => {
+      const positions = { ArrowLeft: (index + buttons.length - 1) % buttons.length, ArrowRight: (index + 1) % buttons.length, Home: 0, End: buttons.length - 1 };
+      if (!Object.hasOwn(positions, event.key)) return;
+      event.preventDefault();
+      const choice = buttons[positions[event.key]];
+      choice.focus();
+      selectTab(choice);
+    };
+  });
   await pane(e);
+  return revision === routeRevision ? e : null;
 }
 
 async function pane(e) {
-  const el = $("#pane");
+  const previous = $("#pane");
+  const el = previous.cloneNode(false);
+  previous.replaceWith(el);
+  const kind = tab;
   if (tab === "history") {
     const h = await api(`/api/engagements/${e.id}/history`);
-    el.innerHTML = h.length ? `<ul class="plain">${h.map((x) => `<li><span class="muted small">${esc(x.ts.replace("T", " ").slice(0, 16))}</span> <span class="chip">${esc(x.action)}</span> ${esc(x.summary)}</li>`).join("")}</ul>` : `<p class="muted">${esc(t("history_empty"))}</p>`;
+    el.innerHTML = h.length ? `<ul class="plain">${h.map((x) => `<li><span class="muted small">${esc(x.ts.replace("T", " ").slice(0, 16))}</span> <span class="chip">${esc(x.action)}</span> ${linkedText(x.summary)}</li>`).join("")}</ul>` : `<p class="muted">${esc(t("history_empty"))}</p>`;
     return;
   }
   if (tab === "changes") return changesPane(e, el);
   if (tab === "refs") return refsPane(e, el);
   if (tab === "deliverables") {
     el.innerHTML = (e.deliverables.map((d) => `<div class="card"><strong>${esc(d.name)}</strong> <span class="chip">${d.versions.length} ${esc(t("versions"))}</span> ${d.to_deliver ? `<span class="chip ok">${esc(t("to_deliver"))}: v${d.to_deliver}</span>` : ""}
-      <div><a href="#/revision" data-open="${d.id}">${esc(t("open_review"))}</a></div></div>`).join("") || `<p class="muted">${esc(t("none"))}</p>`) +
+      <div><a href="#/revision/${pathId(d.id)}">${esc(t("open_review"))}</a></div></div>`).join("") || `<p class="muted">${esc(t("none"))}</p>`) +
       `<form id="nd" class="bar"><label>${esc(t("new_deliverable"))}<input name="name" required /></label><label>${esc(t("kind"))}<input name="kind" placeholder="pdf, glb…" /></label><button class="primary">${esc(t("add"))}</button></form>`;
-    $$("[data-open]").forEach((a) => (a.onclick = () => { ctx.engagement = e.id; ctx.deliverable = a.dataset.open; }));
     $("#nd").onsubmit = guard(async (ev) => { ev.preventDefault(); await api(`/api/engagements/${e.id}/deliverables`, "POST", formBody(ev.target)); await fileView(e.id); });
     return;
   }
-  const def = KINDS[tab], items = e.items[tab];
+  const def = KINDS[kind], items = e.items[kind];
   const cell = (it, c) => {
     if (c === "source") return `<span class="chip ${it.source === "ledger" ? "ok" : "warn"}">${esc(t(it.source))}</span>`;
     if (c === "hours" && it.hours && typeof it.hours === "object") return esc(range(it.hours));
     if (c === "option") return it.option ? esc(t("o_" + it.option)) : "";
     const v = it[c];
-    return ["status", "origin", "kind", "family", "part"].includes(c) && v ? esc(t("v_" + v)) : esc(v ?? "");
+    return ["status", "origin", "kind", "family", "part"].includes(c) && v ? esc(t("v_" + v)) : linkedText(v);
   };
   el.innerHTML = `<div class="scroll"><table><thead><tr>${def.cols.map((c) => `<th>${esc(t(FIELD_LABEL[c] || c))}</th>`).join("")}<th></th></tr></thead><tbody>
-    ${items.map((it) => `<tr>${def.cols.map((c) => `<td class="${c === "amount" ? "num" : ""}">${cell(it, c)}</td>`).join("")}<td class="num"><button class="small" data-edit="${it.id}">${esc(t("edit"))}</button> <button class="small danger" data-rm="${it.id}">×</button></td></tr>`).join("") || `<tr><td colspan="${def.cols.length + 1}" class="muted">${esc(t("none"))}</td></tr>`}</tbody></table></div>
+    ${items.map((it) => `<tr tabindex="-1" data-item-id="${esc(it.id)}">${def.cols.map((c) => `<td class="${c === "amount" ? "num" : ""}">${cell(it, c)}</td>`).join("")}<td class="num"><button class="small" data-edit="${esc(it.id)}">${esc(t("edit"))}</button> ${copyAddress("item", it.id)} <button class="small danger" data-rm="${esc(it.id)}" aria-label="${esc(t("delete"))}">×</button></td></tr>`).join("") || `<tr><td colspan="${def.cols.length + 1}" class="muted">${esc(t("none"))}</td></tr>`}</tbody></table></div>
     <form id="itemf" class="grid card"></form>`;
   const form = $("#itemf");
   const draw = (it = {}) => {
@@ -189,17 +294,17 @@ async function pane(e) {
     const NUM = ["amount", "hours", "units"];
     for (const [k, v] of f) { if (k === "__id") continue; if (v === "" && !itemId) continue; body[k] = NUM.includes(k) ? (v === "" ? null : Number(v)) : v === "" ? (k === "date" || k === "due" ? null : "") : v; }
     if (body.ledger_id !== undefined) { body.ledger = body.ledger_id ? { app: "ledger", id: body.ledger_id } : null; delete body.ledger_id; }
-    await api(`/api/engagements/${e.id}/items/${tab}` + (itemId ? "/" + itemId : ""), itemId ? "PUT" : "POST", body);
+    await api(`/api/engagements/${e.id}/items/${kind}` + (itemId ? "/" + itemId : ""), itemId ? "PUT" : "POST", body);
     toast(t("saved")); await fileView(e.id);
   });
-  $$("[data-edit]").forEach((b) => (b.onclick = () => { draw(items.find((i) => i.id === b.dataset.edit)); form.scrollIntoView({ block: "nearest" }); }));
+  $$("[data-edit]").forEach((b) => (b.onclick = () => { draw(items.find((i) => i.id === b.dataset.edit)); form.querySelector("input:not([type=hidden]), select")?.focus(); }));
   $$("[data-rm]").forEach((b) => (b.onclick = guard(async () => { await api(`/api/engagements/${e.id}/items/${b.dataset.rm}`, "DELETE"); await fileView(e.id); })));
 }
 
 // ---------- Órdenes de cambio (decisiones comerciales) y referencias vivas
 async function changesPane(e, el) {
   const r = await api(`/api/engagements/${e.id}/change-orders`);
-  const row = (x) => `<tr><td>${esc(x.request)}</td><td>${x.hours ? esc(range(x.hours)) : ""}</td><td>${x.money ? `${x.money.min}–${x.money.max} ${esc(x.money.currency)}` : ""}</td><td>${esc(x.date || "")}</td><td>${esc(x.who)}</td><td>${esc(x.why)}</td></tr>`;
+  const row = (x) => `<tr><td>${linkedText(x.request)}</td><td>${x.hours ? esc(range(x.hours)) : ""}</td><td>${x.money ? `${x.money.min}–${x.money.max} ${esc(x.money.currency)}` : ""}</td><td>${esc(x.date || "")}</td><td>${esc(x.who)}</td><td>${linkedText(x.why)}</td></tr>`;
   const head = `<thead><tr><th>${esc(t("request"))}</th><th>${esc(t("hours_f"))}</th><th>${esc(t("amount"))}</th><th>${esc(t("date"))}</th><th>${esc(t("who"))}</th><th>${esc(t("why"))}</th></tr></thead>`;
   const block = (title, rows) => rows.length ? `<h3>${esc(title)}</h3><div class="scroll"><table>${head}<tbody>${rows.map(row).join("")}</tbody></table></div>` : "";
   const T = r.totals;
@@ -348,7 +453,7 @@ async function proposalView() {
       ${d.violations.length ? `<div class="errbox"><strong>${esc(t("not_ready"))}</strong> ${[...new Set(d.violations.map((v) => v.term))].map(esc).join(", ")}<ul class="plain">${d.violations.map((v) => `<li class="small">“${esc(v.text)}”</li>`).join("")}</ul></div>` : `<div class="okbox">${esc(t("client_ready"))}</div>`}
       <div class="bar">${Object.entries(d.counts).map(([k, v]) => `<span class="chip ${k}">${esc(t("t_" + k))} ${v}</span>`).join(" ")}
       ${d.violations.length ? "" : `<a href="/api/engagements/${ctx.engagement}/proposal.md${q}">${esc(t("dl_md"))}</a> <a href="/api/engagements/${ctx.engagement}/proposal.html${q}">${esc(t("dl_html"))}</a> <a href="/api/engagements/${ctx.engagement}/proposal.docx${q}">${esc(t("dl_docx"))}</a>`}</div>
-      ${secs.map((k) => `<div class="card"><strong>${esc(d.sections[k])}</strong><ul class="plain">${d.sentences.filter((s) => s.section === k).map((s) => `<li><span class="chip ${s.tag}">${esc(t("t_" + s.tag))}</span> ${esc(s.text)}${s.source ? ` <span class="muted small">(${esc(t("source_lbl"))}: ${esc(s.source.kind)})</span>` : ""}</li>`).join("")}</ul></div>`).join("")}
+      ${secs.map((k) => `<div class="card"><strong>${esc(d.sections[k])}</strong><ul class="plain">${d.sentences.filter((s) => s.section === k).map((s) => `<li><span class="chip ${s.tag}">${esc(t("t_" + s.tag))}</span> ${linkedText(s.text)}${s.source ? ` <span class="muted small">(${esc(t("source_lbl"))}: ${esc(s.source.kind)})</span>` : ""}</li>`).join("")}</ul></div>`).join("")}
       <div class="grid"><form id="fa" class="bar"><label>${esc(t("add_assumption"))}<input name="text" required /></label><button>${esc(t("add"))}</button></form>
       <form id="fq" class="bar"><label>${esc(t("add_question"))}<input name="text" required /></label><button>${esc(t("add"))}</button></form></div>`;
     for (const [fid, kind] of [["fa", "assumption"], ["fq", "question"]]) $("#" + fid).onsubmit = guard(async (ev) => { ev.preventDefault(); await api(`/api/engagements/${ctx.engagement}/items/${kind}`, "POST", { text: ev.target.text.value }); await run(); });
@@ -359,34 +464,96 @@ async function proposalView() {
 // ---------- Revisión
 async function pickDeliverable(onChange) {
   const picker = await engagementPicker(ctx.engagement, () => { ctx.deliverable = null; onChange(); });
-  let dels = [];
-  if (ctx.engagement) dels = (await api("/api/engagements/" + ctx.engagement)).deliverables;
+  const engagement = ctx.engagement ? await api("/api/engagements/" + pathId(ctx.engagement)) : null;
+  const dels = engagement?.deliverables || [];
   if (!dels.some((d) => d.id === ctx.deliverable)) ctx.deliverable = dels[0]?.id || null;
   const html = picker.html + `<label>${esc(t("pick_del"))}<select id="del"><option value="">${esc(t("select"))}</option>${dels.map((d) => `<option value="${d.id}"${d.id === ctx.deliverable ? " selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>`;
-  return { html, bind() { picker.bind(); $("#del").onchange = (e) => { ctx.deliverable = e.target.value || null; onChange(); }; }, dels };
+  return { html, bind() { picker.bind(); $("#del").onchange = (e) => { ctx.deliverable = e.target.value || null; onChange(); }; }, engagement };
 }
-async function reviewView() {
-  const pick = await pickDeliverable(() => reviewView().catch(fail));
-  main.innerHTML = `<h1>${esc(t("rev_title"))}</h1><p class="intro">${esc(t("rev_intro"))}</p><div class="bar">${pick.html}</div><div id="desk"></div>`;
+function addRelated(deliverable, engagement) {
+  const section = $("#related");
+  const element = document.createElement("hoard-related");
+  const privateItem = !engagement || ["lead", "closed"].includes(engagement.status);
+  section.toggleAttribute("data-private", privateItem);
+  element.setAttribute("uri", "hoard://drucker/deliverable/" + pathId(deliverable.id));
+  element.setAttribute("lang", lang);
+  element.setAttribute("limit", "6");
+  element.setAttribute("private-label", t("family_private"));
+
+  let slow;
+  element.addEventListener("hoard-related-state", ({ detail: { state } }) => {
+    clearTimeout(slow);
+    if (!element.isConnected) return;
+    const jump = $("#related-jump");
+    const count = state === "ready" ? element.data?.items?.length : 0;
+    if (jump) jump.textContent = t("related_short") + (count ? " (" + count + ")" : "");
+    const note = element.shadowRoot?.querySelector(".note");
+    if (state === "unavailable" && note) {
+      note.textContent = t(element.data?.reason === "memory_unavailable" ? "family_stopped" : "family_error");
+    }
+    if (state === "loading") {
+      slow = setTimeout(() => {
+        if (!element.isConnected || element.state !== "loading") return;
+        const live = element.shadowRoot?.querySelector(".live");
+        if (live) live.textContent = t("family_slow");
+      }, 2000);
+    }
+  });
+
+  // Route related results through the same resolver and window-opening flow as links in prose.
+  const links = hoardLinks.enhance(element, { lang, describe: false });
+  const open = (event) => {
+    if (event.button > 1 || event.altKey || event.shiftKey) return;
+    const link = event.composedPath().find((node) => node instanceof HTMLAnchorElement && node.dataset.uri);
+    if (!link) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const item = element.data?.items?.find((entry) => entry.uri === link.dataset.uri);
+    link.setAttribute("data-hoard-uri", link.dataset.uri);
+    if (item?.locator) link.setAttribute("data-hoard-locator", item.locator);
+    links.open(link, { tab: event.ctrlKey || event.metaKey || event.button === 1 });
+  };
+  element.addEventListener("click", open, true);
+  element.addEventListener("auxclick", open, true);
+  section.replaceChildren(element);
+}
+
+async function reviewView(initial = null, revision = routeRevision) {
+  const pick = await pickDeliverable(() => {
+    if (ctx.deliverable) {
+      location.hash = "#/revision/" + pathId(ctx.deliverable);
+    } else {
+      history.replaceState(null, "", "#/revision");
+      reviewView().catch(fail);
+    }
+  });
+  if (revision !== routeRevision) return false;
+  main.innerHTML = `<h1>${esc(t("rev_title"))}</h1><p class="intro">${esc(t("rev_intro"))}</p><div class="bar">${pick.html}</div><div id="desk"></div><div id="related" tabindex="-1"></div>`;
   pick.bind();
-  if (!ctx.deliverable) return;
+  if (!ctx.deliverable) return true;
+  const desk = $("#desk");
   const draw = async (d) => {
-    d = d || (await api("/api/deliverables/" + ctx.deliverable));
+    d = d || (await api("/api/deliverables/" + pathId(ctx.deliverable)));
+    if (!desk.isConnected || revision !== routeRevision) return false;
     const vopts = d.versions.map((v) => `<option value="${v.id}">v${v.n}</option>`).join("");
-    $("#desk").innerHTML = `<h2>${esc(d.name)} ${d.ready_deliver ? `<span class="chip ok">${esc(t("ready_deliver"))}</span>` : `<span class="chip warn">${esc(t("not_ready_deliver"))}</span>`}</h2>
+    desk.innerHTML = `<div class="detail-title"><h2 id="deliverable-title" tabindex="-1">${esc(d.name)} ${d.ready_deliver ? `<span class="chip ok">${esc(t("ready_deliver"))}</span>` : `<span class="chip warn">${esc(t("not_ready_deliver"))}</span>`}</h2>${copyAddress("deliverable", d.id)} <button class="small" type="button" id="related-jump">${esc(t("related_short"))}</button></div>
     ${d.warnings.map((w) => `<div class="warnbox">${esc(w)}</div>`).join("")}
     <div class="scroll"><table><thead><tr><th>v</th><th>${esc(t("file_ref"))}</th><th>SHA-256</th><th>${esc(t("note"))}</th><th></th></tr></thead><tbody>
-    ${d.versions.map((v) => `<tr><td>v${v.n}</td><td>${esc(v.file_ref.ref)}</td><td class="num" title="${esc(v.sha256 || "")}">${esc(shortHash(v.sha256))}</td><td>${esc(v.note)}</td>
-      <td>${d.to_deliver === v.n ? `<span class="chip ok">${esc(t("to_deliver"))}</span>` : `<button class="small" data-deliver="${v.n}">${esc(t("mark_deliver"))}</button>`}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">${esc(t("none"))}</td></tr>`}</tbody></table></div>
+    ${d.versions.map((v) => `<tr tabindex="-1" data-version-id="${esc(v.id)}"><td>v${v.n}</td><td>${linkedText(v.file_ref.ref)}</td><td class="num" title="${esc(v.sha256 || "")}">${esc(shortHash(v.sha256))}</td><td>${linkedText(v.note)}</td>
+      <td>${d.to_deliver === v.n ? `<span class="chip ok">${esc(t("to_deliver"))}</span>` : `<button class="small" data-deliver="${v.n}">${esc(t("mark_deliver"))}</button>`} ${copyAddress("version", v.id)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">${esc(t("none"))}</td></tr>`}</tbody></table></div>
     <form id="av" class="bar"><label>${esc(t("file_ref"))}<input name="file_ref" required size="36" /></label><label>${esc(t("sha"))}<input name="sha256" size="20" /></label><label>${esc(t("note"))}<input name="note" /></label><button class="primary">${esc(t("add_version"))}</button></form>
     <h2>${esc(t("comments"))}</h2>
     ${d.comments.map((c) => `<div class="card"><span class="chip ${c.status}">${esc(t("c_" + c.status))}</span> ${c.stale ? `<span class="chip stale">${esc(t("stale"))}</span>` : ""} <strong>v${c.version}</strong>
       ${c.anchor ? `<span class="chip">${esc(t("a_" + c.anchor.kind))}: ${esc(typeof c.anchor.value === "object" ? JSON.stringify(c.anchor.value) : c.anchor.value)}</span>` : ""} ${esc(c.author)}
-      <div>${esc(c.text)}</div><div class="muted small">${esc(c.note)}</div>
+      <div>${linkedText(c.text)}</div><div class="muted small">${linkedText(c.note)}</div>
       <div class="bar">${c.status === "open" ? `<label>${esc(t("fixed_in"))}<select data-fx="${c.id}">${d.versions.filter((v) => v.n > c.version).map((v) => `<option value="${v.n}">v${v.n}</option>`).join("")}</select></label><button class="small" data-fix="${c.id}">${esc(t("mark_fixed"))}</button><button class="small" data-wont="${c.id}">${esc(t("wont"))}</button>` : `<button class="small" data-reopen="${c.id}">${esc(t("reopen"))}</button>`}</div></div>`).join("") || `<p class="muted">${esc(t("none"))}</p>`}
     ${d.versions.length ? `<form id="ac" class="grid card"><label>${esc(t("on_version"))}<select name="version_id">${vopts}</select></label><label>${esc(t("author"))}<input name="author" /></label>
       <label>${esc(t("anchor"))}<select name="anchor_kind"><option value="">${esc(t("a_none"))}</option>${["page", "region", "time", "object"].map((k) => `<option value="${k}">${esc(t("a_" + k))}</option>`).join("")}</select></label><label>${esc(t("anchor_value"))}<input name="anchor_value" placeholder="3 · 10,20,100,50 · 12.5-18 · B7" /></label>
       <label class="wide">${esc(t("text"))}<textarea name="text" required></textarea></label><div><button class="primary">${esc(t("add_comment"))}</button></div></form>` : ""}`;
+    $("#related-jump").onclick = () => focusAt($("#related"));
+    const existing = $("#related hoard-related");
+    if (!existing) addRelated(d, pick.engagement);
+    else if (existing.data?.items?.length) $("#related-jump").textContent = t("related_short") + " (" + existing.data.items.length + ")";
     $("#av").onsubmit = guard(async (ev) => { ev.preventDefault(); const b = formBody(ev.target); await draw(await api(`/api/deliverables/${d.id}/versions`, "POST", b)); });
     $$("[data-deliver]").forEach((b) => (b.onclick = guard(async () => draw(await api(`/api/deliverables/${d.id}/deliver`, "POST", { version: Number(b.dataset.deliver) })))));
     const patch = (id, body) => api("/api/comments/" + id, "PATCH", body).then(draw);
@@ -407,8 +574,9 @@ async function reviewView() {
       }
       await draw(await api(`/api/versions/${f.version_id.value}/comments`, "POST", body));
     });
+    return true;
   };
-  await draw();
+  return await draw(initial);
 }
 
 // ---------- Paquete

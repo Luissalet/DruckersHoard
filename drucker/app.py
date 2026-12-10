@@ -10,7 +10,7 @@ from fastapi import Body, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, calibration, db, decisions, engagements, examples, links, package, proposal, review, scope, templates, texts, tools
+from . import __version__, calibration, db, decisions, engagements, examples, family_memory, links, package, proposal, review, scope, templates, texts, tools
 from .errors import DruckerError, err
 from .hoard_link import family
 from .hoard_link.copilot import install_copilot
@@ -27,6 +27,7 @@ async def lifespan(_app):
 app = FastAPI(title="Drucker's Hoard", version=__version__, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 install_copilot(app, "drucker", str(db.data_dir()), app_name="Drucker's Hoard")
+family_memory.install(app)
 
 
 @app.middleware("http")
