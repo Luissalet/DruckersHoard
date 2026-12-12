@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS comments (
   id TEXT PRIMARY KEY, version_id TEXT NOT NULL REFERENCES versions(id) ON DELETE CASCADE,
   text TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', anchor TEXT, status TEXT NOT NULL DEFAULT 'open',
   fixed_in_version_id TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS decision_reviews (
+  decision_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  comment_id TEXT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+  PRIMARY KEY(decision_id, comment_id));
 CREATE TABLE IF NOT EXISTS packages (
   id TEXT PRIMARY KEY, version_id TEXT NOT NULL, ready INTEGER NOT NULL, manifest TEXT NOT NULL,
   zip_path TEXT, created TEXT NOT NULL);

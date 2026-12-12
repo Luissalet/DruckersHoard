@@ -28,6 +28,11 @@ button.danger { color: var(--hoard-danger); } button.small { padding: 3px 8px; f
 .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--hoard-text-muted); white-space: nowrap; }
 .tabs button[aria-selected="true"] { color: var(--hoard-accent); border-bottom-color: var(--hoard-accent); }
 .scroll { overflow-x: auto; }
+[data-impact] { min-width: min(250px, 72vw); overflow-wrap: anywhere; }
+[data-choices] label { flex-direction: row; align-items: center; gap: 8px; margin: 8px 0; cursor: pointer; overflow-wrap: anywhere; }
+[data-choices] input { flex: none; accent-color: var(--hoard-accent); }
+#out details { margin: 8px 0; padding: 8px 10px; border-left: 2px solid var(--hoard-border); }
+#out summary { cursor: pointer; font-weight: 600; }
 table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--hoard-border); vertical-align: top; }
 th { color: var(--hoard-text-muted); font-weight: 600; font-size: 13px; } tr.click { cursor: pointer; } tr.click:hover { background: var(--hoard-hover); }
 td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }

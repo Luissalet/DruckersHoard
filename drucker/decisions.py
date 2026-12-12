@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date as _date
 
-from . import engagements, scope, texts
+from . import db, engagements, review, scope, texts
 from .errors import err
 from .models import OPTIONS
 
@@ -33,7 +33,8 @@ def _money(value):
 
 
 @texts.localized
-def decide(engagement_id, request, option, hours=None, money=None, why="", who="", date=None, add_to_scope=True):
+def decide(engagement_id, request, option, hours=None, money=None, why="", who="", date=None, add_to_scope=True,
+           affected_versions=None):
     """Record the option chosen for ``request``. Returns the decision, the scope item it created (if any) and a summary line."""
     request = (request or "").strip()
     if not request:
@@ -50,15 +51,69 @@ def decide(engagement_id, request, option, hours=None, money=None, why="", who="
         body["hours"] = hours
     if money:
         body["money"] = money
-    engagements.get(engagement_id)  # a missing engagement is refused before anything is written
-    decision = engagements.save_item(engagement_id, "decision", body)
-    item = None
-    if add_to_scope and option in ("include", "change_order"):
-        have = {scope.fold(i["title"]) for i in engagements.get(engagement_id)["items"]["scope"]}
-        if scope.fold(request) not in have:
-            item = engagements.save_item(engagement_id, "scope", {"title": request, "status": "agreed", "origin": "change",
-                                                                 "detail": texts.tr("d.scope_detail." + option, rng=_range(hours) if hours else "")})
-    return {"decision": decision, "scope_item": item, "summary": texts.tr("d.done." + option, request=request, rng=rng)}
+    versions = [] if affected_versions is None else affected_versions
+    if not isinstance(versions, list) or not all(isinstance(v, str) and v for v in versions):
+        raise err("e.affected_versions")
+    if versions and option not in ("include", "change_order"):
+        raise err("e.affected_versions")
+    with db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        engagements._require(conn, engagement_id)
+        selected = []
+        for vid in dict.fromkeys(versions):
+            version = conn.execute("""SELECT v.* FROM versions v JOIN deliverables d ON d.id=v.deliverable_id
+                                      WHERE v.id=? AND d.engagement_id=?""", (vid, engagement_id)).fetchone()
+            if not version:
+                raise err("e.affected_versions")
+            latest = conn.execute("SELECT MAX(n) FROM versions WHERE deliverable_id=?", (version["deliverable_id"],)).fetchone()[0]
+            if version["n"] != latest:
+                raise err("e.version_changed")
+            selected.append(version)
+
+        def save(kind, data):
+            key = engagements._save_item(conn, engagement_id, kind, data)
+            saved = conn.execute("SELECT body FROM items WHERE id=?", (key,)).fetchone()
+            return {"id": key, "kind": kind, **db.loads(saved["body"])}
+
+        decision = save("decision", body)
+        item = None
+        if add_to_scope and option in ("include", "change_order"):
+            have = {scope.fold(i["title"]) for i in engagements._items(conn, engagement_id, "scope")}
+            if scope.fold(request) not in have:
+                item = save("scope", {"title": request, "status": "agreed", "origin": "change",
+                                      "detail": texts.tr("d.scope_detail." + option, rng=_range(hours) if hours else "")})
+        comments = []
+        for version in selected:
+            cid = review._insert_comment(conn, version, body["what"], body["who"])
+            conn.execute("INSERT INTO decision_reviews(decision_id,comment_id) VALUES(?,?)", (decision["id"], cid))
+            comments.append({"version_id": version["id"], "comment_id": cid})
+    return {"decision": decision, "scope_item": item, "summary": texts.tr("d.done." + option, request=request, rng=rng),
+            "reviews": comments}
+
+
+def _affected(e):
+    def reference(v):
+        return {key: v[key] for key in ("id", "n", "sha256", "hash_source")}
+
+    versions = {v["id"]: (d, v) for d in e["deliverables"] for v in d["versions"]}
+    result = {}
+    with db.connect() as conn:
+        for row in conn.execute("""SELECT r.decision_id, c.* FROM decision_reviews r
+                                  JOIN comments c ON c.id=r.comment_id JOIN items i ON i.id=r.decision_id
+                                  WHERE i.engagement_id=? ORDER BY r.rowid""", (e["id"],)):
+            if row["version_id"] not in versions:
+                continue
+            delivery, initial = versions[row["version_id"]]
+            latest = delivery["versions"][-1]
+            status = row["status"]
+            if status == "open":
+                status = "pending_update" if latest["id"] == initial["id"] else "pending_review"
+            fixed = versions.get(row["fixed_in_version_id"])
+            result.setdefault(row["decision_id"], []).append({
+                "deliverable_id": delivery["id"], "name": delivery["name"], "comment_id": row["id"],
+                "status": status, "initial": reference(initial), "latest": reference(latest),
+                "fixed_in": reference(fixed[1]) if fixed else None})
+    return result
 
 
 def _sum_hours(rows):
@@ -77,6 +132,7 @@ def change_orders(engagement_id, fmt="json"):
     if fmt not in ("json", "md"):
         raise err("e.format_json_md")
     e = engagements.get(engagement_id)
+    affected = _affected(e)
     latest, older = {}, []
     for d in e["items"]["decision"]:
         if not d.get("option"):
@@ -86,6 +142,8 @@ def change_orders(engagement_id, fmt="json"):
             older.append({**_row(latest[key]), "superseded_by": d["id"]})
         latest[key] = d
     rows = [_row(d) for d in latest.values()]
+    for row in rows + older:
+        row["affected"] = affected.get(row["decision_id"], [])
     accepted = [r for r in rows if r["option"] == "change_order"]
     other = {o: [r for r in rows if r["option"] == o] for o in ("include", "defer", "specify")}
     money = {}
@@ -94,7 +152,11 @@ def change_orders(engagement_id, fmt="json"):
             m = money.setdefault(r["money"]["currency"], {"min": 0.0, "max": 0.0})
             m["min"] += r["money"]["min"]
             m["max"] += r["money"]["max"]
+    targets = [{"name": d["name"], "deliverable_id": d["id"], "version_id": d["versions"][-1]["id"],
+                "n": d["versions"][-1]["n"], "sha256": d["versions"][-1]["sha256"]}
+               for d in e["deliverables"] if d["versions"]]
     out = {"engagement_id": e["id"], "engagement": e["name"], "currency": e["currency"], "change_orders": accepted,
+           "review_targets": targets,
            "totals": {"count": len(accepted), "hours": _sum_hours(accepted),
                       "money": {c: {"min": round(v["min"], 2), "max": round(v["max"], 2)} for c, v in money.items()},
                       "money_complete": all(r["money"] for r in accepted)},
@@ -105,7 +167,7 @@ def change_orders(engagement_id, fmt="json"):
     return out
 
 
-def _line(r):
+def _line(r, suffix=""):
     bits = [f"**{r['request'].rstrip('.;')}**"]
     if r["hours"]:
         bits.append(_range(r["hours"]))
@@ -113,7 +175,16 @@ def _line(r):
         bits.append(f"{r['money']['min']:g}-{r['money']['max']:g} {r['money']['currency']}")
     meta = [x for x in (r["date"], r["who"]) if x]
     line = "- " + " · ".join(bits) + (f" ({', '.join(meta)})" if meta else "")
-    return line + (f" — {r['why']}" if r["why"] else "")
+    line += (f" — {r['why']}" if r["why"] else "") + suffix
+    for part in r["affected"]:
+        state = texts.tr("d.rep." + part["status"])
+        if part["fixed_in"]:
+            state += f" v{part['fixed_in']['n']}"
+        versions = f"v{part['initial']['n']}"
+        if part["latest"]["id"] != part["initial"]["id"]:
+            versions += f" → v{part['latest']['n']}"
+        line += f"\n  - {part['name']} · {versions} · {state}"
+    return line
 
 
 def _markdown(o):
@@ -131,5 +202,5 @@ def _markdown(o):
         if o[key]:
             lines += ["", f"## {texts.tr(title)}", ""] + [_line(r) for r in o[key]]
     if o["superseded"]:
-        lines += ["", f"## {texts.tr('d.rep.superseded')}", ""] + [_line(r) + f" [{texts.tr('d.opt.' + r['option'])}]" for r in o["superseded"]]
+        lines += ["", f"## {texts.tr('d.rep.superseded')}", ""] + [_line(r, f" [{texts.tr('d.opt.' + r['option'])}]") for r in o["superseded"]]
     return "\n".join(lines) + "\n"

@@ -196,7 +196,8 @@ def put_synonyms(eid: str, body: dict = Body(...)):
 @app.post("/api/engagements/{eid}/decide")
 def decide(eid: str, body: dict = Body(...)):
     return decisions.decide(eid, body.get("request"), body.get("option"), body.get("hours"), body.get("money"), body.get("why", ""),
-                            body.get("who", ""), body.get("date"), body.get("add_to_scope", True), lang=body.get("lang"))
+                            body.get("who", ""), body.get("date"), body.get("add_to_scope", True),
+                            affected_versions=body.get("affected_versions"), lang=body.get("lang"))
 
 
 @app.get("/api/engagements/{eid}/change-orders")

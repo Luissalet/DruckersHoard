@@ -142,12 +142,19 @@ def add_comment(version_id, text, author="", anchor=None):
     anchor = _anchor(anchor)
     with db.connect() as conn:
         v = _version(conn, version_id)
-        d = _eng_of_deliverable(conn, v["deliverable_id"])
-        cid, ts = db.new_id(), db.now()
-        conn.execute("INSERT INTO comments(id,version_id,text,author,anchor,created,updated) VALUES(?,?,?,?,?,?,?)",
-                     (cid, version_id, text, author or "", db.dumps(anchor) if anchor else None, ts, ts))
-        db.log(conn, d["engagement_id"], "create", "comment", cid, "h.comment_added", {"name": d["name"], "n": v["n"]}, {"text": text, "anchor": anchor})
+        _insert_comment(conn, v, text, author, anchor)
     return desk(v["deliverable_id"])
+
+
+def _insert_comment(conn, version, text, author="", anchor=None):
+    """Insert an ordinary review comment in the caller's transaction."""
+    d = _eng_of_deliverable(conn, version["deliverable_id"])
+    cid, ts = db.new_id(), db.now()
+    conn.execute("INSERT INTO comments(id,version_id,text,author,anchor,created,updated) VALUES(?,?,?,?,?,?,?)",
+                 (cid, version["id"], text, author or "", db.dumps(anchor) if anchor else None, ts, ts))
+    db.log(conn, d["engagement_id"], "create", "comment", cid, "h.comment_added",
+           {"name": d["name"], "n": version["n"]}, {"text": text, "anchor": anchor})
+    return cid
 
 
 def set_comment_status(comment_id, status, fixed_in=None):

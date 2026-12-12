@@ -1,5 +1,11 @@
 export const TEXT = {
   es: {
+    impact_select: "Entregables afectados", impact_help: "Al incluir la petición o aprobar la orden, se abrirá un comentario de revisión en cada versión seleccionada.",
+    impact_refresh: "Actualizar versiones", impact_reason: "Motivo del cambio",
+    impact_pending_update: "Pendiente de actualización", impact_pending_review: "Nueva versión sin revisar",
+    impact_initial: "Versión de partida", impact_latest: "Última versión", impact_log: "Ver decisión",
+    impact_defer: "Para aplazar o pedir detalles, desmarca las versiones seleccionadas.",
+    impact_refresh_help: "Si hay una versión más reciente, tendrás que seleccionarla expresamente.",
     tagline: "Oficina de encargos", nav_eng: "Encargos", nav_cmp: "Comparar alcance", nav_prop: "Propuesta", nav_rev: "Revisión", nav_pkg: "Paquete",
     api: "API", engagements: "Encargos", new_eng: "Nuevo encargo", load_example: "Cargar ejemplo inventado", name: "Nombre", client: "Cliente",
     status: "Estado", budget: "Presupuesto", budget_min: "Presupuesto desde", budget_max: "Presupuesto hasta", currency: "Moneda", origin: "Origen / oportunidad",
@@ -66,6 +72,12 @@ export const TEXT = {
     family_stopped: "La memoria central no está en marcha.", family_error: "La memoria central no ha podido contestar.",
   },
   en: {
+    impact_select: "Affected deliverables", impact_help: "Including the request or approving the change order opens a review comment on each selected version.",
+    impact_refresh: "Refresh versions", impact_reason: "Reason for the change",
+    impact_pending_update: "Update pending", impact_pending_review: "New version awaiting review",
+    impact_initial: "Original version", impact_latest: "Latest version", impact_log: "View decision",
+    impact_defer: "Clear the selected versions before deferring or requesting clarification.",
+    impact_refresh_help: "If a newer version is available, select it explicitly.",
     tagline: "Engagement office", nav_eng: "Engagements", nav_cmp: "Compare scope", nav_prop: "Proposal", nav_rev: "Review", nav_pkg: "Package",
     api: "API", engagements: "Engagements", new_eng: "New engagement", load_example: "Load invented example", name: "Name", client: "Client",
     status: "Status", budget: "Budget", budget_min: "Budget from", budget_max: "Budget up to", currency: "Currency", origin: "Origin / opportunity",

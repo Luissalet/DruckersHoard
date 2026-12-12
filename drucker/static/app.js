@@ -304,7 +304,16 @@ async function pane(e) {
 // ---------- Órdenes de cambio (decisiones comerciales) y referencias vivas
 async function changesPane(e, el) {
   const r = await api(`/api/engagements/${e.id}/change-orders`);
-  const row = (x) => `<tr><td>${linkedText(x.request)}</td><td>${x.hours ? esc(range(x.hours)) : ""}</td><td>${x.money ? `${x.money.min}–${x.money.max} ${esc(x.money.currency)}` : ""}</td><td>${esc(x.date || "")}</td><td>${esc(x.who)}</td><td>${linkedText(x.why)}</td></tr>`;
+  const version = (label, v) => `<a href="#/version/${pathId(v.id)}">${esc(t(label))} ${v.n}</a> <span class="muted small">${esc(shortHash(v.sha256))}</span>`;
+  const impact = (part) => {
+    const state = part.status === "fixed" || part.status === "wontfix" ? "c_" + part.status : "impact_" + part.status;
+    return `<div class="card" data-impact="${esc(part.status)}"><strong>${esc(part.name)}</strong> · ${esc(t(state))}
+      <div>${version("impact_initial", part.initial)}</div>
+      ${part.fixed_in ? `<div>${version("fixed_in", part.fixed_in)}</div>` : ""}
+      ${part.latest.id !== part.initial.id && part.latest.id !== part.fixed_in?.id ? `<div>${version("impact_latest", part.latest)}</div>` : ""}</div>`;
+  };
+  const row = (x) => `<tr><td>${linkedText(x.request)}<div><a href="#/item/${pathId(x.decision_id)}">${esc(t("impact_log"))}</a></div>
+    ${(x.affected || []).map(impact).join("")}</td><td>${x.hours ? esc(range(x.hours)) : ""}</td><td>${x.money ? `${x.money.min}–${x.money.max} ${esc(x.money.currency)}` : ""}</td><td>${esc(x.date || "")}</td><td>${esc(x.who)}</td><td>${linkedText(x.why)}</td></tr>`;
   const head = `<thead><tr><th>${esc(t("request"))}</th><th>${esc(t("hours_f"))}</th><th>${esc(t("amount"))}</th><th>${esc(t("date"))}</th><th>${esc(t("who"))}</th><th>${esc(t("why"))}</th></tr></thead>`;
   const block = (title, rows) => rows.length ? `<h3>${esc(title)}</h3><div class="scroll"><table>${head}<tbody>${rows.map(row).join("")}</tbody></table></div>` : "";
   const T = r.totals;
@@ -333,7 +342,7 @@ async function refsPane(e, el) {
 
 // ---------- Comparar alcance
 async function compareView() {
-  const picker = await engagementPicker(ctx.engagement, () => synonymsEditor().catch(fail));
+  const picker = await engagementPicker(ctx.engagement, () => { $("#out").replaceChildren(); synonymsEditor().catch(fail); });
   main.innerHTML = `<h1>${esc(t("cmp_title"))}</h1><p class="intro">${esc(t("cmp_intro"))}</p>
   <form id="cmp"><div class="bar">${picker.html}<button type="button" id="ex">${esc(t("example"))}</button></div>
   <div class="grid"><label>${esc(t("initial"))}<textarea name="initial"></textarea></label><label>${esc(t("agreement"))}<textarea name="agreement"></textarea></label><label>${esc(t("request"))}<textarea name="request" required></textarea></label></div>
@@ -355,7 +364,9 @@ async function compareView() {
     if (ctx.engagement) body.engagement_id = ctx.engagement;
     if (form.dataset.ctx) body.context = JSON.parse(form.dataset.ctx);
     if (form.rate_min.value && form.rate_max.value) body.hourly_rate = { min: Number(form.rate_min.value), max: Number(form.rate_max.value), currency: form.rate_cur.value.toUpperCase() };
-    renderCompare(await api("/api/scope/compare", "POST", body));
+    const result = await api("/api/scope/compare", "POST", body);
+    const targets = body.engagement_id ? (await api(`/api/engagements/${body.engagement_id}/change-orders`)).review_targets : [];
+    if (form.isConnected && (body.engagement_id || null) === ctx.engagement) renderCompare(result, targets || []);
   });
 }
 // Synonyms for matching: per engagement when one is picked, otherwise the shared list
@@ -411,7 +422,25 @@ async function bandsEditor() {
   });
   $("#bands-reset").onclick = guard(async () => { await api("/api/settings", "PUT", { bands: {} }); toast(t("saved")); await bandsEditor(); });
 }
-function renderCompare(r) {
+function impactPicker(targets) {
+  const choices = (rows, selected = []) => rows.map(v =>
+    `<label><input type="checkbox" name="affected" value="${esc(v.version_id)}" ${selected.includes(v.version_id) ? "checked" : ""}>
+    ${esc(v.name)} · v${v.n} · ${esc(shortHash(v.sha256))}</label>`).join("");
+  const box = document.createElement("details");
+  box.innerHTML = `<summary>${esc(t("impact_select"))}</summary>
+    <p class="small">${esc(t("impact_help"))}</p><div data-choices>${choices(targets)}</div>
+    <label>${esc(t("impact_reason"))}<input name="impact-why"></label>
+    <p class="muted small">${esc(t("impact_refresh_help"))}</p>
+    <button class="small" type="button" data-refresh>${esc(t("impact_refresh"))}</button>`;
+  $("[data-refresh]", box).onclick = guard(async () => {
+    const current = await api(`/api/engagements/${ctx.engagement}/change-orders`);
+    const selected = $$("[name=affected]:checked", box).map(input => input.value);
+    $("[data-choices]", box).innerHTML = choices(current.review_targets, selected);
+  });
+  return box;
+}
+
+function renderCompare(r, targets) {
   const card = (i) => `<div class="card"><span class="chip ${i.class}">${esc(t("c_" + i.class))}</span> <strong>${esc(i.text)}</strong>
     <div class="muted small">${esc(i.reason)}${i.note ? " " + esc(i.note) : ""}</div>
     ${i.match ? `<div class="muted small">${esc(t("matches"))}: “${esc(i.match.text)}” (${i.match.score})</div>` : ""}
@@ -420,11 +449,25 @@ function renderCompare(r) {
   $("#out").innerHTML = `<h2>${Object.entries(r.counts).map(([k, v]) => `<span class="chip ${k}">${esc(t("c_" + k))} ${v}</span>`).join(" ")}</h2>
     <div class="okbox">${esc(t("total"))}: <span class="range">${range(r.totals.hours)}</span> · ${esc(t("certain"))}: ${range(r.totals.certain_hours)} · ${esc(t("up_to"))} +${r.totals.uncertain_hours_max} ${esc(t("hours"))}${r.totals.unestimated_items ? ` · <strong>+ ${r.totals.unestimated_items} ${esc(t("unestimated_items"))}</strong>` : ""}</div>
     ${ctx.engagement ? "" : `<p class="muted small">${esc(t("pick_needs_eng"))}</p>`}${r.items.map(card).join("")}${r.removed.map(card).join("")}<p class="muted small">${esc(r.method)}</p>`;
+  for (const card of $$(".card", $("#out"))) {
+    const pick = $('[data-pick$="|include"], [data-pick$="|change_order"]', card);
+    if (pick && targets.length) pick.closest("ul").before(impactPicker(targets));
+  }
   $$("[data-pick]", $("#out")).forEach((b) => (b.onclick = guard(async () => {
     const [iid, option] = b.dataset.pick.split("|");
     const item = r.items.find((x) => x.id === iid), alt = item.alternatives.find((a) => a.option === option);
     const none = option === "defer" || option === "specify";
-    const out = await api(`/api/engagements/${ctx.engagement}/decide`, "POST", { request: item.text, option, hours: none ? null : (alt.hours || (item.effort && item.effort.hours) || null), money: none ? null : (item.effort && item.effort.money) || null, lang });
+    const card = b.closest(".card");
+    const affected_versions = $$("[name=affected]:checked", card).map(input => input.value);
+    if (none && affected_versions.length) throw new Error(t("impact_defer"));
+    const why = $("[name=impact-why]", card)?.value || "";
+    if (card.dataset.saving) return;
+    card.dataset.saving = "true";
+    let out;
+    try {
+      out = await api(`/api/engagements/${ctx.engagement}/decide`, "POST", { request: item.text, option, why, affected_versions,
+        hours: none ? null : (alt.hours || (item.effort && item.effort.hours) || null), money: none ? null : (item.effort && item.effort.money) || null, lang });
+    } finally { delete card.dataset.saving; }
     b.disabled = true; b.textContent = "✓ " + t("picked");
     toast(out.summary);
   })));
