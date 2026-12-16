@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import date as _date
 from pathlib import Path
 
 from . import db, texts
 from .errors import err, not_found
+from .hoard_link import fam_open
 
 ANCHOR_KINDS = ("page", "region", "time", "object")
 STATUSES = ("open", "fixed", "wontfix")
@@ -22,14 +24,19 @@ def sha256_file(path) -> str:
 def normalize_ref(ref) -> dict:
     """A file reference: a path/URL string or {kind: path|url|atlas, ref, atlas?}. Atlas keeps the files; this is a pointer."""
     if isinstance(ref, str):
-        ref = {"kind": "url" if ref.lower().startswith(("http://", "https://")) else "path", "ref": ref}
+        low = ref.strip().lower()
+        target = fam_open.parse(ref.strip()) if low.startswith("hoard://") else None
+        if target and (target["app"], target["kind"]) == ("atlas", "file"):
+            ref = {"kind": "atlas", "ref": target["uri"], "atlas": {"app": "atlas", "id": target["id"], "label": ""}}
+        else:
+            ref = {"kind": "url" if low.startswith(("http://", "https://")) else "hoard" if target else "path", "ref": ref}
     if not isinstance(ref, dict):
         raise err("e.file_ref_type")
     kind = ref.get("kind") or ("atlas" if ref.get("atlas") else "path")
-    if kind not in ("path", "url", "atlas"):
+    if kind not in ("path", "url", "atlas", "hoard"):
         raise err("e.file_ref_kind")
     value = str(ref.get("ref") or "").strip()
-    out = {"kind": kind, "ref": value}
+    out = {"kind": kind, "ref": value, **({"revision": ref["revision"]} if ref.get("revision") else {})}
     if ref.get("atlas"):
         out["atlas"] = ref["atlas"]
     if not value and not out.get("atlas"):
@@ -39,7 +46,7 @@ def normalize_ref(ref) -> dict:
 
 def local_path(ref) -> Path | None:
     ref = normalize_ref(ref)
-    return Path(ref["ref"]).expanduser() if ref["kind"] in ("path", "atlas") and ref["ref"] and not ref["ref"].lower().startswith("http") else None
+    return Path(ref["ref"]).expanduser() if ref["kind"] in ("path", "atlas") and ref["ref"] and not ref["ref"].lower().startswith(("http", "hoard://")) else None
 
 
 def _anchor(anchor):
@@ -83,32 +90,146 @@ def _vdict(r):
             "hash_source": r["hash_source"], "note": r["note"], "created": r["created"]}
 
 
-def deliverables_of(conn, engagement_id):
+def _versions(conn, deliverable_id):
+    """Every version with the result of its review and, when it was sent back to the app that asked for it, the receipt."""
     out = []
-    for d in conn.execute("SELECT * FROM deliverables WHERE engagement_id=? ORDER BY rowid", (engagement_id,)):
-        versions = [_vdict(v) for v in conn.execute("SELECT * FROM versions WHERE deliverable_id=? ORDER BY n", (d["id"],))]
-        to = next((v["n"] for v in versions if v["id"] == d["to_deliver_version_id"]), None)
-        out.append({"id": d["id"], "name": d["name"], "kind": d["kind"], "versions": versions, "to_deliver": to,
-                    "latest": versions[-1]["n"] if versions else None})
+    for row in conn.execute("SELECT v.*, r.outcome, r.checked, r.note AS review_note, r.reviewed, b.body AS returned FROM versions v "
+                            "LEFT JOIN version_reviews r ON r.version_id=v.id LEFT JOIN returns b ON b.version_id=v.id "
+                            "WHERE v.deliverable_id=? ORDER BY v.n", (deliverable_id,)):
+        done = {"outcome": row["outcome"], "checked": db.loads(row["checked"], []), "note": row["review_note"],
+                "reviewed": row["reviewed"]} if row["outcome"] else None
+        out.append({**_vdict(row), "review": done, "returned": db.loads(row["returned"])})
     return out
 
 
-def save_deliverable(engagement_id, name, kind="", deliverable_id=None):
+def _state(versions):
+    """Where a deliverable is: nothing delivered yet, a version waiting for its review, changes asked for, or accepted."""
+    if not versions:
+        return "pending"
+    latest = versions[-1]["review"]
+    return latest["outcome"] if latest else "review"
+
+
+def public_deliverable(conn, d):
+    versions = _versions(conn, d["id"])
+    to = next((v["n"] for v in versions if v["id"] == d["to_deliver_version_id"]), None)
+    return {"id": d["id"], "engagement_id": d["engagement_id"], "name": d["name"], "kind": d["kind"], "due": d["due"],
+            "criteria": db.loads(d["criteria"], []), "state": _state(versions), "versions": versions, "to_deliver": to,
+            "latest": versions[-1]["n"] if versions else None}
+
+
+def deliverables_of(conn, engagement_id):
+    return [public_deliverable(conn, d) for d in
+            conn.execute("SELECT * FROM deliverables WHERE engagement_id=? ORDER BY rowid", (engagement_id,))]
+
+
+def _due(value):
+    if value in (None, ""):
+        return None
+    try:
+        return _date.fromisoformat(str(value)).isoformat()
+    except ValueError:
+        raise err("e.due") from None
+
+
+def _criteria(values, kept=()):
+    """Acceptance criteria keep their id while their text stays, so earlier reviews still say what was checked."""
+    if isinstance(values, str):
+        values = values.splitlines()
+    if not isinstance(values, list):
+        raise err("e.criteria")
+    by_text = {c["text"].casefold(): c["id"] for c in kept}
+    out = []
+    for value in values:
+        text = " ".join(str(value.get("text", "") if isinstance(value, dict) else value).split())
+        if not text or any(c["text"].casefold() == text.casefold() for c in out):
+            continue
+        ident = (value.get("id") if isinstance(value, dict) else None) or by_text.get(text.casefold()) or db.new_id()
+        out.append({"id": ident, "text": text[:500]})
+    return out
+
+
+def insert_deliverable(conn, engagement_id, name, kind="", due=None, criteria=None):
+    """Create a deliverable in the caller's transaction and return its id."""
     name = (name or "").strip()
     if not name:
         raise err("e.name_required")
+    deliverable_id = db.new_id()
+    conn.execute("INSERT INTO deliverables(id,engagement_id,name,kind,due,criteria,created) VALUES(?,?,?,?,?,?,?)",
+                 (deliverable_id, engagement_id, name, kind or "", _due(due), db.dumps(_criteria(criteria or [])), db.now()))
+    conn.execute("UPDATE engagements SET updated=? WHERE id=?", (db.now(), engagement_id))
+    db.log(conn, engagement_id, "create", "deliverable", deliverable_id, "h.del_added", {"name": name})
+    return deliverable_id
+
+
+def set_brief(conn, deliverable_id, **fields):
+    """Change the due date and/or the acceptance criteria of a deliverable in the caller's transaction."""
+    d = _eng_of_deliverable(conn, deliverable_id)
+    old = {"due": d["due"], "criteria": db.loads(d["criteria"], [])}
+    new = {**old, **({"due": _due(fields["due"])} if "due" in fields else {}),
+           **({"criteria": _criteria(fields["criteria"] or [], old["criteria"])} if "criteria" in fields else {})}
+    changes = {key: [old[key], new[key]] for key in new if new[key] != old[key]}
+    if changes:
+        conn.execute("UPDATE deliverables SET due=?, criteria=? WHERE id=?", (new["due"], db.dumps(new["criteria"]), deliverable_id))
+        db.log(conn, d["engagement_id"], "update", "deliverable", deliverable_id, "h.del_brief", {"name": d["name"]}, changes)
+
+
+def breakdown(engagement_id, deliverables):
+    """Split the work into deliverables, each with its date and acceptance criteria. All of them are saved, or none."""
+    if not isinstance(deliverables, list) or not deliverables or not all(isinstance(d, dict) for d in deliverables):
+        raise err("e.breakdown")
     with db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         if not conn.execute("SELECT 1 FROM engagements WHERE id=?", (engagement_id,)).fetchone():
+            raise not_found("e.not_found_eng", id=engagement_id)
+        for d in deliverables:
+            insert_deliverable(conn, engagement_id, d.get("name"), d.get("kind", ""), d.get("due"), d.get("criteria"))
+        return {"engagement_id": engagement_id, "deliverables": deliverables_of(conn, engagement_id)}
+
+
+def delete_deliverable(deliverable_id):
+    """Remove a deliverable with its versions and comments; the removal stays in the history of the engagement."""
+    with db.connect() as conn:
+        d = _eng_of_deliverable(conn, deliverable_id)
+        conn.execute("DELETE FROM deliverables WHERE id=?", (deliverable_id,))
+        db.log(conn, d["engagement_id"], "delete", "deliverable", deliverable_id, "h.del_removed", {"name": d["name"]})
+    return {"deleted": deliverable_id, "engagement_id": d["engagement_id"]}
+
+
+def review_version(version_id, outcome, checked=None, note=""):
+    """Accept a version or ask for changes, saying which acceptance criteria it meets."""
+    if outcome not in ("accepted", "changes"):
+        raise err("e.outcome")
+    with db.connect() as conn:
+        v = _version(conn, version_id)
+        d = _eng_of_deliverable(conn, v["deliverable_id"])
+        known = [c["id"] for c in db.loads(d["criteria"], [])]
+        met = [c for c in known if c in set(checked or [])]
+        conn.execute("INSERT INTO version_reviews(version_id,outcome,checked,note,reviewed) VALUES(?,?,?,?,?) ON CONFLICT(version_id) "
+                     "DO UPDATE SET outcome=excluded.outcome, checked=excluded.checked, note=excluded.note, reviewed=excluded.reviewed",
+                     (version_id, outcome, db.dumps(met), (note or "").strip(), db.now()))
+        if outcome == "accepted":
+            conn.execute("UPDATE deliverables SET to_deliver_version_id=? WHERE id=?", (version_id, d["id"]))
+        db.log(conn, d["engagement_id"], "update", "version", version_id, "h.reviewed." + outcome,
+               {"name": d["name"], "n": v["n"], "met": len(met), "total": len(known)}, {"checked": met, "note": note})
+    return desk(d["id"])
+
+
+def save_deliverable(engagement_id, name=None, kind="", deliverable_id=None, **brief):
+    name = (name or "").strip()
+    if not name and not deliverable_id:
+        raise err("e.name_required")
+    with db.connect() as conn:
+        if not deliverable_id and not conn.execute("SELECT 1 FROM engagements WHERE id=?", (engagement_id,)).fetchone():
             raise not_found("e.not_found_eng", id=engagement_id)
         if deliverable_id:
             d = _eng_of_deliverable(conn, deliverable_id)
-            conn.execute("UPDATE deliverables SET name=?,kind=? WHERE id=?", (name, kind or d["kind"], deliverable_id))
-            db.log(conn, d["engagement_id"], "update", "deliverable", deliverable_id, "h.del_renamed", {"name": name})
+            if (name and name != d["name"]) or (kind and kind != d["kind"]):
+                conn.execute("UPDATE deliverables SET name=?,kind=? WHERE id=?", (name or d["name"], kind or d["kind"], deliverable_id))
+                db.log(conn, d["engagement_id"], "update", "deliverable", deliverable_id, "h.del_renamed", {"name": name or d["name"]})
+            set_brief(conn, deliverable_id, **brief)
         else:
-            deliverable_id = db.new_id()
-            conn.execute("INSERT INTO deliverables(id,engagement_id,name,kind,created) VALUES(?,?,?,?,?)",
-                         (deliverable_id, engagement_id, name, kind, db.now()))
-            db.log(conn, engagement_id, "create", "deliverable", deliverable_id, "h.del_added", {"name": name})
+            deliverable_id = insert_deliverable(conn, engagement_id, name, kind, brief.get("due"), brief.get("criteria"))
     return desk(deliverable_id)
 
 
@@ -126,13 +247,19 @@ def add_version(deliverable_id, file_ref, sha256=None, note=""):
     vid = db.new_id()
     with db.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")  # Reserve the write transaction before reading the next version number.
-        d = _eng_of_deliverable(conn, deliverable_id)
-        n = conn.execute("SELECT COALESCE(MAX(n),0)+1 FROM versions WHERE deliverable_id=?", (deliverable_id,)).fetchone()[0]
-        conn.execute("INSERT INTO versions(id,deliverable_id,n,file_ref,sha256,hash_source,note,created) VALUES(?,?,?,?,?,?,?,?)",
-                     (vid, deliverable_id, n, db.dumps(ref), digest, source, note or "", db.now()))
-        db.log(conn, d["engagement_id"], "create", "version", vid, "h.version_added", {"name": d["name"], "n": n},
-               {"file_ref": ref, "sha256": digest, "hash_source": source})
+        insert_version(conn, deliverable_id, ref, digest, source, note, vid)
     return desk(deliverable_id)
+
+
+def insert_version(conn, deliverable_id, ref, digest, source, note="", vid=None):
+    """Add the next version in the caller's transaction (which must already hold the write lock)."""
+    d, vid = _eng_of_deliverable(conn, deliverable_id), vid or db.new_id()
+    n = conn.execute("SELECT COALESCE(MAX(n),0)+1 FROM versions WHERE deliverable_id=?", (deliverable_id,)).fetchone()[0]
+    conn.execute("INSERT INTO versions(id,deliverable_id,n,file_ref,sha256,hash_source,note,created) VALUES(?,?,?,?,?,?,?,?)",
+                 (vid, deliverable_id, n, db.dumps(ref), digest, source, note or "", db.now()))
+    db.log(conn, d["engagement_id"], "create", "version", vid, "h.version_added", {"name": d["name"], "n": n},
+           {"file_ref": ref, "sha256": digest, "hash_source": source})
+    return {"id": vid, "n": n, "sha256": digest}
 
 
 def add_comment(version_id, text, author="", anchor=None):
@@ -192,10 +319,12 @@ def set_to_deliver(deliverable_id, version):
 @texts.localized
 def desk(deliverable_id):
     """The review desk of one deliverable: versions, comments classified as current/stale/addressed, and the version to deliver."""
+    from . import handoffs
     with db.connect() as conn:
         d = _eng_of_deliverable(conn, deliverable_id)
-        versions = [_vdict(v) for v in conn.execute("SELECT * FROM versions WHERE deliverable_id=? ORDER BY n", (deliverable_id,))]
+        versions = _versions(conn, deliverable_id)
         by_id = {v["id"]: v for v in versions}
+        held = handoffs.basis(conn, d["engagement_id"])
         rows = conn.execute("SELECT c.* FROM comments c JOIN versions v ON v.id=c.version_id WHERE v.deliverable_id=? "
                             "ORDER BY v.n, c.rowid", (deliverable_id,)).fetchall()
     latest = versions[-1]["n"] if versions else None
@@ -233,7 +362,15 @@ def desk(deliverable_id):
             warnings.append(texts.tr("r.w_open", c=len(open_on_target), n=to["n"]))
         if any(c["stale"] for c in comments if c["status"] == "open" and c["version"] < to["n"]):
             warnings.append(texts.tr("r.w_old"))
-    return {"id": d["id"], "engagement_id": d["engagement_id"], "name": d["name"], "kind": d["kind"], "versions": versions,
+    criteria = db.loads(d["criteria"], [])
+    judged = to and to["review"]
+    unmet = [c["text"] for c in criteria if judged and c["id"] not in judged["checked"]]
+    if unmet:
+        warnings.append(texts.tr("r.w_unmet", n=to["n"], list="; ".join(unmet)))
+    if held and held["outdated"]:
+        warnings.append(texts.tr("r.w_basis", c=len(held["outdated"])))
+    return {"id": d["id"], "engagement_id": d["engagement_id"], "name": d["name"], "kind": d["kind"], "due": d["due"],
+            "criteria": criteria, "state": _state(versions), "basis": held, "versions": versions,
             "latest": latest, "to_deliver": to["n"] if to else None, "to_deliver_version_id": to["id"] if to else None,
             "comments": comments,
             "counts": {s: sum(1 for c in comments if c["status"] == s) for s in STATUSES} | {"stale": sum(1 for c in comments if c["stale"])},

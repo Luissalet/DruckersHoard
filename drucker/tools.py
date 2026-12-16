@@ -1,7 +1,7 @@
 """One tool catalogue for MCP and HTTP (``/api/agent/call``). Names carry the ``drucker_`` prefix."""
 from __future__ import annotations
 
-from . import calibration, decisions, engagements, examples, family_memory, links, package, proposal, review, scope, templates, texts
+from . import attention, calibration, decisions, engagements, examples, family_memory, handoffs, links, package, proposal, review, scope, templates, texts
 from .errors import err
 from .models import ITEM_KINDS as _K, ITEM_MODELS
 
@@ -15,8 +15,27 @@ LANG = {"type": "string", "enum": ["es", "en"], "description": "Language of ever
 EID = {"engagement_id": f(description="Engagement id")}
 DID = {"deliverable_id": f(description="Deliverable id")}
 ITEM_KINDS = list(_K)
+BRIEF = {"name": f(), "kind": f(), "due": f(description="YYYY-MM-DD; empty clears it"),
+         "criteria": f("array", items=f(), description="Acceptance criteria, one text each")}
+ENVELOPE = ["v", "request_id", "flow_id", "origin", "scope", "project", "payload"]
 PKG = {**DID, "version": f(description="Version number (1, 2...) or version id"),
        "spec": f("object", description="{editable_files, exports, data_sources:[{name,authorised}], instructions, examples, limitations}")}
+
+
+def _inline(schema, definitions):
+    """A model's schema without ``$ref``, so it can sit inside a tool that has no definitions of its own."""
+    if isinstance(schema, list):
+        return [_inline(value, definitions) for value in schema]
+    if not isinstance(schema, dict):
+        return schema
+    if "$ref" in schema:
+        return _inline(definitions[schema["$ref"].rsplit("/", 1)[-1]], definitions)
+    return {key: _inline(value, definitions) for key, value in schema.items() if key != "title" or isinstance(value, dict)}
+
+
+def _envelope(model):
+    schema = model.model_json_schema()
+    return _inline(schema["properties"], schema.get("$defs", {}))
 
 
 def _engagement_items():
@@ -127,10 +146,38 @@ SPECS = [
      lambda a: proposal.proposal(a["engagement_id"], a.get("format", "json"), None, a.get("denylist"), a.get("template"))),
     ("drucker_review", "Review desk: versions with hashes, comments with anchor and status, which comments are stale (a later, different version exists) or addressed, and the single version to deliver. Give deliverable_id for one desk or engagement_id for all.",
      {**DID, **EID}, [], True, False, _review),
-    ("drucker_deliverable_save", "Create a deliverable (or rename it with deliverable_id).",
-     {**EID, "name": f(), "kind": f(), "deliverable_id": f()}, ["engagement_id", "name"], False, False,
-     lambda a: review.save_deliverable(a["engagement_id"], a["name"], a.get("kind", ""), a.get("deliverable_id"))),
-    ("drucker_version_add", "Add the next version of a deliverable. file_ref is a local path, URL or Atlas pointer; a local file is hashed (sha256). A declared sha256 that does not match is refused.",
+    ("drucker_attention", "What needs attention in every open engagement: overdue and near dates, versions waiting for review, changes asked for, accepted results not sent back yet, cited proofs that changed, open questions and pending payments (totals kept per currency). Each entry carries the address that opens it. Overdue is worked out from the stored date; nothing is written.",
+     {"days": f("integer", minimum=0, maximum=365, description="How far ahead counts as near; default 7"), "include_later": f("boolean")}, [], True, False,
+     lambda a: attention.attention(a.get("days", attention.SOON_DAYS), a.get("include_later", False))),
+    ("drucker_breakdown", "Split an engagement into deliverables in one step, each with its due date and acceptance criteria. All are saved or none.",
+     {**EID, "deliverables": f("array", items=f("object", properties=BRIEF, required=["name"], additionalProperties=False))},
+     ["engagement_id", "deliverables"], False, False, lambda a: review.breakdown(a["engagement_id"], a["deliverables"])),
+    ("drucker_deliverable_save", "Create a deliverable or, with deliverable_id, change its name, kind, due date or acceptance criteria. Only the fields given change; criteria replaces the list and keeps what was already reviewed for the texts that stay.",
+     {**EID, **BRIEF, "deliverable_id": f()}, ["engagement_id"], False, False,
+     lambda a: review.save_deliverable(a["engagement_id"], a.get("name"), a.get("kind", ""), a.get("deliverable_id"),
+                                       **{k: a[k] for k in ("due", "criteria") if k in a})),
+    ("drucker_deliverable_delete", "Remove a deliverable with its versions and comments; the removal stays in the history.",
+     DID, ["deliverable_id"], False, True, lambda a: review.delete_deliverable(a["deliverable_id"])),
+    ("drucker_version_review", "Accept a version or ask for changes, with the ids of the acceptance criteria it meets and a note. Accepting also marks it as the version to deliver.",
+     {"version_id": f(), "outcome": f(enum=["accepted", "changes"]), "checked": f("array", items=f(), description="Ids of the criteria met"), "note": f()},
+     ["version_id", "outcome"], False, False, lambda a: review.review_version(a["version_id"], a["outcome"], a.get("checked"), a.get("note", ""))),
+    ("drucker_version_return", "Send a reviewed version back to the app whose decision started the engagement, with its document, the criteria met and the proofs that changed. Repeating it recovers the same delivery.",
+     {"version_id": f()}, ["version_id"], False, False, lambda a: handoffs.return_version(a["version_id"])),
+    ("drucker_basis_check", "Ask each app that owns a cited proof whether the text cited is still current. States: current, kept (the document changed, the quoted text did not), changed (with the text it has now when known), missing, unavailable or unsupported. The answer is kept in the engagement.",
+     EID, ["engagement_id"], False, False, lambda a: handoffs.check_basis(a["engagement_id"])),
+    ("drucker_basis_accept", "After looking at a changed proof, take the corrected source as the new basis of the work. position comes from drucker_basis_check; the revision first cited stays in the history.",
+     {**EID, "position": f("integer", minimum=0), "note": f()}, ["engagement_id", "position"], False, False,
+     lambda a: handoffs.accept_basis(a["engagement_id"], a["position"], a.get("note", ""))),
+    ("engagement_from_decision", "Receive a decision from the family as an engagement with its first deliverable, due date, acceptance criteria and cited proofs. Repeating a request id returns the same engagement.",
+     _envelope(handoffs.DecisionEnvelope), ENVELOPE, False, False, handoffs.engagement_from_decision),
+    ("attach_delivery_revision", "Receive a document as the next version of the engagement's deliverable and add any acceptance criteria it brings. Repeating a request id returns the same version.",
+     _envelope(handoffs.RevisionEnvelope), ENVELOPE, False, False, handoffs.attach_delivery_revision),
+    ("family_delivery_get", "Look up a received family delivery by its request id.", {"request_id": f()}, ["request_id"], True, False,
+     lambda a: handoffs.delivery_get(a["request_id"])),
+    ("family_reference_status", "Say whether the Drucker records cited by another app are still at the revision it cited.",
+     {"quotes": f("array", items=OBJ, description="[{source: {uri, revision, locator?}, excerpt?}]")}, ["quotes"], True, False,
+     lambda a: handoffs.reference_status(a["quotes"])),
+    ("drucker_version_add", "Add the next version of a deliverable. file_ref is a local path, URL, family address or Atlas pointer; a local file is hashed (sha256). A declared sha256 that does not match is refused.",
      {**DID, "file_ref": f(description="path | url | {kind, ref, atlas}"), "sha256": f(), "note": f()}, ["deliverable_id", "file_ref"], False, False,
      lambda a: review.add_version(a["deliverable_id"], a["file_ref"], a.get("sha256"), a.get("note", ""))),
     ("drucker_comment_add", "Add feedback anchored to one version, optionally to a page, region, time range or object/cell: anchor {kind: page|region|time|object, value}.",

@@ -20,7 +20,10 @@ from drucker.app import app, token
 from drucker.hoard_link import where
 from helpers import make_files
 
-EXPECTED = {
+FAMILY = {"engagement_from_decision", "attach_delivery_revision", "family_delivery_get", "family_reference_status"}
+EXPECTED = FAMILY | {"drucker_attention", "drucker_breakdown", "drucker_deliverable_delete", "drucker_version_review", "drucker_version_return",
+                     "drucker_basis_check", "drucker_basis_accept",
+                     
     "drucker_address_resolve", "drucker_related","drucker_engagements", "drucker_engagement_get", "drucker_engagement_save", "drucker_item_save", "drucker_item_delete",
             "drucker_history", "drucker_scope_compare", "drucker_proposal", "drucker_review", "drucker_deliverable_save",
             "drucker_version_add", "drucker_comment_add", "drucker_comment_status", "drucker_deliver_select", "drucker_package_verify",
@@ -186,7 +189,7 @@ def test_agent_route_requires_the_token_and_lists_tools(client, data_dir):
 
 def test_catalogue_conventions():
     cat = tools.catalogue()
-    assert {t["name"] for t in cat} == EXPECTED and all(t["name"].startswith("drucker_") for t in cat)
+    assert {t["name"] for t in cat} == EXPECTED and all(t["name"].startswith("drucker_") for t in cat if t["name"] not in FAMILY)
     by = {t["name"]: t for t in cat}
     for name in ("drucker_engagements", "drucker_engagement_get", "drucker_history", "drucker_scope_compare", "drucker_review",
                  "drucker_package_verify", "drucker_example", "drucker_bands_suggest", "drucker_refs_resolve", "drucker_proposal_templates",

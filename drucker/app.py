@@ -10,9 +10,9 @@ from fastapi import Body, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, calibration, db, decisions, engagements, examples, family_memory, links, package, proposal, review, scope, templates, texts, tools
+from . import __version__, attention, calibration, db, decisions, engagements, examples, family_memory, handoffs, links, package, proposal, review, scope, templates, texts, tools
 from .errors import DruckerError, err
-from .hoard_link import family
+from .hoard_link import fam_agenda, family
 from .hoard_link.copilot import install_copilot
 from .hoard_link.tokens import check_bearer, read_or_create_token
 
@@ -28,6 +28,7 @@ app = FastAPI(title="Drucker's Hoard", version=__version__, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 install_copilot(app, "drucker", str(db.data_dir()), app_name="Drucker's Hoard")
 family_memory.install(app)
+fam_agenda.install_fastapi(app, attention.agenda)  # deadlines of the office in the family calendar
 
 
 @app.middleware("http")
@@ -212,9 +213,46 @@ def change_orders_md(eid: str):
                     headers={"Content-Disposition": 'attachment; filename="ordenes-de-cambio.md"' if (texts.explicit() or "es") == "es" else 'attachment; filename="change-orders.md"'})
 
 
+@app.get("/api/attention")
+def get_attention(days: int = attention.SOON_DAYS, later: bool = False):
+    return attention.attention(days, later)
+
+
 @app.post("/api/engagements/{eid}/deliverables")
 def add_deliverable(eid: str, body: dict = Body(...)):
-    return review.save_deliverable(eid, body.get("name"), body.get("kind", ""))
+    if "deliverables" in body:
+        return review.breakdown(eid, body["deliverables"])
+    return review.save_deliverable(eid, body.get("name"), body.get("kind", ""), due=body.get("due"), criteria=body.get("criteria"))
+
+
+@app.post("/api/engagements/{eid}/basis/check")
+def basis_check(eid: str):
+    return handoffs.check_basis(eid)
+
+
+@app.post("/api/engagements/{eid}/basis/{position}/accept")
+def basis_accept(eid: str, position: int, body: dict = Body(default={})):
+    return handoffs.accept_basis(eid, position, body.get("note", ""))
+
+
+@app.patch("/api/deliverables/{did}")
+def change_deliverable(did: str, body: dict = Body(...)):
+    return review.save_deliverable(None, body.get("name"), body.get("kind", ""), did, **{k: body[k] for k in ("due", "criteria") if k in body})
+
+
+@app.delete("/api/deliverables/{did}")
+def remove_deliverable(did: str):
+    return review.delete_deliverable(did)
+
+
+@app.post("/api/versions/{vid}/review")
+def review_version(vid: str, body: dict = Body(...)):
+    return review.review_version(vid, body.get("outcome"), body.get("checked"), body.get("note", ""))
+
+
+@app.post("/api/versions/{vid}/return")
+def return_version(vid: str):
+    return handoffs.return_version(vid)
 
 
 @app.get("/api/deliverables/{did}")

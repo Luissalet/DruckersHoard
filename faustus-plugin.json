@@ -18,7 +18,14 @@
     "stale-feedback-detection",
     "delivery-packages",
     "export-validation",
-    "package-manifest"
+    "package-manifest",
+    "decision-intake",
+    "acceptance-criteria",
+    "version-review",
+    "reviewed-result-return",
+    "cited-proof-check",
+    "attention-tray",
+    "family-agenda"
   ],
   "placeholders": [
     "DRUCKER_DIR",
@@ -96,6 +103,10 @@
         "path": "/#/version/{id}"
       }
     ],
+    "handoffs": [
+      {"v": 1, "tool": "engagement_from_decision", "accepts": ["decision", "case"], "result_kind": "engagement"},
+      {"v": 1, "tool": "attach_delivery_revision", "accepts": ["file", "document", "project"], "result_kind": "deliverable"}
+    ],
     "isolated_instance": {
       "data_env": "DRUCKER_DATA",
       "argv": [
@@ -132,6 +143,7 @@
         "versions"
       ],
       "hidden_columns": [
+        "deliverables.criteria",
         "deliverables.name",
         "engagements.budget_max",
         "engagements.budget_min",

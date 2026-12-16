@@ -39,18 +39,27 @@ def _require(conn, engagement_id):
 
 
 def list_engagements(status=None, query=None):
+    from . import review
     with db.connect() as conn:
         rows = conn.execute("SELECT * FROM engagements ORDER BY updated DESC, rowid DESC").fetchall()
         counts = {r[0]: r[1] for r in conn.execute(
             "SELECT engagement_id, COUNT(*) FROM items WHERE kind='milestone' GROUP BY engagement_id")}
+        work = {}
+        for row in conn.execute("SELECT * FROM deliverables ORDER BY rowid"):
+            work.setdefault(row["engagement_id"], []).append(review.public_deliverable(conn, row))
     out = []
     for row in rows:
         e = _row_eng(row)
         if status and e["status"] != status:
             continue
-        if query and query.lower() not in (e["name"] + " " + e["client_name"]).lower():
-            continue
+        if query:
+            text = scope.fold(e["name"] + " " + e["client_name"])
+            if not all(word in text for word in scope.fold(query).split()):
+                continue
         e["milestones"] = counts.get(e["id"], 0)
+        own = work.get(e["id"], [])
+        e["deliverables"] = {"total": len(own), "accepted": sum(d["state"] == "accepted" for d in own),
+                             "next_due": min((d["due"] for d in own if d["due"] and d["state"] != "accepted"), default=None)}
         out.append(e)
     return out
 
@@ -66,9 +75,10 @@ def _items(conn, engagement_id, kind=None):
 
 
 def get(engagement_id):
-    from . import review
+    from . import handoffs, review
     with db.connect() as conn:
         e = _row_eng(_require(conn, engagement_id))
+        e["basis"] = handoffs.basis(conn, engagement_id)
         items = _items(conn, engagement_id)
         e["items"] = {k: [{n: v for n, v in i.items() if n != "_k"} for i in items if i["_k"] == k] for k in ITEM_KINDS}
         e["deliverables"] = review.deliverables_of(conn, engagement_id)
@@ -78,6 +88,19 @@ def get(engagement_id):
 
 def _diff(old, new):
     return {k: [old.get(k), new[k]] for k in new if old.get(k) != new[k]}
+
+
+def insert(conn, data):
+    """Create an engagement in the caller's transaction and return its id."""
+    model = _validate(EngagementIn, data).model_dump()
+    engagement_id, ts = db.new_id(), db.now()
+    conn.execute("INSERT INTO engagements(id,name,client_name,client_ref,origin,status,currency,budget_min,budget_max,"
+                 "notes,denylist,kind,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                 (engagement_id, model["name"], model["client_name"], db.dumps(model["client_ref"]) if model["client_ref"] else None,
+                  model["origin"], model["status"], model["currency"], model["budget_min"], model["budget_max"],
+                  model["notes"], db.dumps(model["denylist"]) if model["denylist"] is not None else None, model["kind"], ts, ts))
+    db.log(conn, engagement_id, "create", "engagement", engagement_id, "h.eng_created", {"name": model["name"]})
+    return engagement_id
 
 
 def save(data):
@@ -104,15 +127,7 @@ def save(data):
                               model["kind"], db.now(), engagement_id))
                 db.log(conn, engagement_id, "update", "engagement", engagement_id, "h.eng_updated", {"fields": ", ".join(sorted(changes))}, changes)
         else:
-            model = _validate(EngagementIn, data).model_dump()
-            engagement_id = db.new_id()
-            ts = db.now()
-            conn.execute("INSERT INTO engagements(id,name,client_name,client_ref,origin,status,currency,budget_min,budget_max,"
-                         "notes,denylist,kind,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                         (engagement_id, model["name"], model["client_name"], db.dumps(model["client_ref"]) if model["client_ref"] else None,
-                          model["origin"], model["status"], model["currency"], model["budget_min"], model["budget_max"],
-                          model["notes"], db.dumps(model["denylist"]) if model["denylist"] is not None else None, model["kind"], ts, ts))
-            db.log(conn, engagement_id, "create", "engagement", engagement_id, "h.eng_created", {"name": model["name"]})
+            engagement_id = insert(conn, data)
         for kind, entries in nested.items():
             for entry in entries or []:
                 _save_item(conn, engagement_id, kind, dict(entry))

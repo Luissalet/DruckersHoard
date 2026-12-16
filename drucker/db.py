@@ -43,6 +43,13 @@ CREATE TABLE IF NOT EXISTS decision_reviews (
 CREATE TABLE IF NOT EXISTS packages (
   id TEXT PRIMARY KEY, version_id TEXT NOT NULL, ready INTEGER NOT NULL, manifest TEXT NOT NULL,
   zip_path TEXT, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS version_reviews (
+  version_id TEXT PRIMARY KEY REFERENCES versions(id) ON DELETE CASCADE, outcome TEXT NOT NULL, checked TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '', reviewed TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS returns (version_id TEXT PRIMARY KEY REFERENCES versions(id) ON DELETE CASCADE, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS bases (engagement_id TEXT PRIMARY KEY REFERENCES engagements(id) ON DELETE CASCADE, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS deliveries (
+  request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, response TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -69,7 +76,8 @@ def connect():
         db.execute("PRAGMA foreign_keys=ON")
         db.executescript(SCHEMA)
         for alter in ("ALTER TABLE history ADD COLUMN msg TEXT",  # databases created before history messages were translatable
-                      "ALTER TABLE engagements ADD COLUMN kind TEXT NOT NULL DEFAULT 'general'"):  # ... and before the engagement type
+                      "ALTER TABLE engagements ADD COLUMN kind TEXT NOT NULL DEFAULT 'general'",  # ... and before the engagement type
+                      "ALTER TABLE deliverables ADD COLUMN due TEXT", "ALTER TABLE deliverables ADD COLUMN criteria TEXT"):
             try:
                 db.execute(alter)
             except sqlite3.OperationalError:
