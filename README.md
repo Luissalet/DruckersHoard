@@ -22,13 +22,19 @@ python -m venv .venv
 
 | Page | Job |
 | --- | --- |
-| Engagements | List and file per engagement. Tabs: Scope, Milestones, Materials, Decisions, Real hours, Deliverables, Payments, Change orders, References, History. The history lists recorded changes. Edits to engagement fields and items include old and new values in the history API. |
+| Engagements | Starts with what needs attention in every open engagement: overdue and near dates, versions to review, changes requested, results to send back, proofs that changed, open questions and payments, each one click from the exact item. Search by name or client and filter by status. Each file opens on its deliverables. Split the work into several at once, each with its due date and acceptance criteria. Tabs: Deliverables, Scope, Milestones, Questions, Decisions, Materials, Payments, Real hours, Assumptions, Change orders, References, History. The history lists recorded changes. Edits to engagement fields and items include old and new values in the history API. |
 | Compare scope | Compare the initial request, agreement and new request (text or items). In `delta` mode, enter only the changes. In `full` mode, enter the whole scope to identify removals. Each item is added, removed, ambiguous, already included or unchanged. The comparison explains any estimated effort and offers choices for changes. Choose an engagement to record the decision. You can suggest bands from real hours and edit synonyms. |
 | Proposal | Draft in Markdown, HTML or DOCX, with an optional template by engagement type. Every sentence is tagged verified (with its source fact), assumption or question. Export is refused while the text contains a deny-listed internal name. |
-| Review | Deliverable versions with file references and optional SHA-256. A local file is hashed if it exists. Comments attach to a version and optionally to a page, region, time range or object. Comments can be open, fixed in a later version or marked won't fix. One version can be marked for delivery. Open comments become stale when there is a later version with a different hash or either hash is unknown. |
+| Review | Compares what was requested with each version received, criterion by criterion. Accept a version or ask for changes with a note. Deliverable versions with file references (path, URL, Atlas file or family address) and optional SHA-256. A local file is hashed if it exists. Comments attach to a version and optionally to a page, region, time range or object. Comments can be open, fixed in a later version or marked won't fix. One version can be marked for delivery. Open comments become stale when there is a later version with a different hash or either hash is unknown. |
 | Package | Verify without creating a package. Checks cover local files, any expected hashes, recognised file formats, declared source authorisations, instructions and limitations. A successful build writes `manifest.json` and `package.zip` for that package ID and offers the ZIP for download. Each successful build keeps its own download. |
 
 UI text is in Spanish (Spain) and English (switch in the header; the choice is remembered).
+
+## Work that starts from a decision
+
+A decision sent by Coase's Hoard arrives as an engagement with its first deliverable, due date, acceptance criteria and the exact proofs it cites. **What it rests on** opens the decision and each proof in the app that owns it. **Check they still hold** asks those apps whether the quoted text is still current. A corrected source shows its present text and marks the work as outdated until you accept the new text. The text first cited is kept. A stopped app leaves the last known state.
+
+Documents sent later become new versions of the deliverable and can add criteria. After you review a version, **Send reviewed result back** returns it to the original decision with its document, the criteria met, the note and any proof that changed. Repeating a delivery recovers the same one. Due dates also appear in the family calendar.
 
 ## Real hours, live references, decisions
 
