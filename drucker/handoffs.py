@@ -247,7 +247,7 @@ def _ask(app, proofs):
     if not isinstance(items, list) or len(items) != len(proofs):
         state = "unsupported" if answer.get("kind") == "tool_missing" else "unavailable"
         return [{"state": state} for _ in proofs]
-    return [{key: item[key] for key in ("state", "current_revision", "current_excerpt") if item.get(key)} for item in items]
+    return [{key: item[key] for key in ("state", "current_revision", "current_locator", "current_excerpt") if item.get(key)} for item in items]
 
 
 def check_basis(engagement_id):
@@ -298,6 +298,8 @@ def accept_basis(engagement_id, position, note=""):
         previous = {"revision": proof["source"]["revision"], "excerpt": proof["excerpt"]}
         proof["accepted"] = {"at": db.now(), "note": (note or "").strip(), "previous": previous}
         proof["source"]["revision"] = state["current_revision"]
+        if state.get("current_locator"):
+            proof["source"]["locator"] = state["current_locator"]
         if state.get("current_excerpt"):
             proof["excerpt"] = state["current_excerpt"]
         states[position] = {"state": "current", "current_revision": state["current_revision"]}
