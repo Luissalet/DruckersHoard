@@ -95,7 +95,7 @@ async function route() {
     document.getElementById("arrival-status").textContent = "";
   }
   ctx.page = page;
-  const exact = rawId && ["encargos", "revision", "item", "version"].includes(page);
+  const exact = rawId && ["encargos", "revision", "item", "version", "paquete"].includes(page);
   try {
     const id = exact ? pathId(decodeURIComponent(rawId)) : "";
     if (page === "encargos" || page === "item") {
@@ -126,7 +126,12 @@ async function route() {
       markArrival(target, version ? d.name + " · " + t("version") + " " + version.n : d.name);
       return;
     }
-    if (page === "paquete") return await packageView();
+    if (page === "paquete") {
+      const version = id ? await api("/api/family/address/version/" + id) : null;
+      if (revision !== routeRevision) return;
+      if (version) { ctx.engagement = version.engagement_id; ctx.deliverable = version.deliverable_id; }
+      return await packageView(version?.n, revision);
+    }
     location.hash = "#/encargos";
   } catch (e) {
     if (revision !== routeRevision) return;
@@ -150,22 +155,60 @@ async function listView() {
   const revision = routeRevision;
   ctx.engagement = null;
   ctx.deliverable = null;
-  const list = await api("/api/engagements");
+  const [list, tray] = await Promise.all([loadEngagements(), api("/api/attention")]);
   if (revision !== routeRevision) return;
-  main.innerHTML = `<h1>${esc(t("engagements"))}</h1><p class="intro">${esc(t("people_note"))}</p>
-  <div class="bar"><button id="ex">${esc(t("load_example"))}</button></div>
-  <div class="scroll"><table><thead><tr><th>${esc(t("name"))}</th><th>${esc(t("client"))}</th><th>${esc(t("status"))}</th><th>${esc(t("budget"))}</th><th>${esc(t("milestones"))}</th></tr></thead><tbody>
-  ${list.map((e) => `<tr class="click"><td><a href="#/encargos/${pathId(e.id)}">${esc(e.name)}</a></td><td>${esc(e.client_name)}</td><td><span class="chip">${esc(t("s_" + e.status))}</span></td><td class="num">${budgetText(e)}</td><td class="num">${e.milestones}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">${esc(t("none"))}</td></tr>`}
-  </tbody></table></div>
-  <h2>${esc(t("new_eng"))}</h2><form id="new" class="grid">
+  main.innerHTML = `<h1>${esc(t("engagements"))}</h1>
+  ${attentionCard(tray)}
+  <form id="find" class="bar" role="search"><label class="grow">${esc(t("find_eng"))}<input name="query" type="search" value="${esc(filters.query)}" /></label>
+    <label>${esc(t("status"))}<select name="status"><option value="">${esc(t("all_states"))}</option>${opts(["lead", "active", "paused", "closed"], filters.status, (x) => t("s_" + x))}</select></label></form>
+  <div id="eng-list">${engagementTable(list)}</div>
+  <details class="card" id="new-box"><summary>${esc(t("new_eng"))}</summary><form id="new" class="grid">
     <label>${esc(t("name"))}<input name="name" required /></label><label>${esc(t("client"))}<input name="client_name" /></label>
     <label>${esc(t("budget_min"))}<input name="budget_min" type="number" min="0" step="any" /></label><label>${esc(t("budget_max"))}<input name="budget_max" type="number" min="0" step="any" /></label>
     <label>${esc(t("currency"))}<input name="currency" value="EUR" maxlength="3" /></label>
     <label class="wide">${esc(t("origin"))}<textarea name="origin"></textarea></label>
-    <div><button class="primary">${esc(t("create"))}</button></div></form>`;
-  $$("tr.click").forEach((row) => row.addEventListener("click", (event) => { if (!event.target.closest("a")) $("a", row).click(); }));
+    <div class="bar"><button class="primary">${esc(t("create"))}</button><button type="button" id="ex">${esc(t("load_example"))}</button></div></form>
+    <p class="muted small">${esc(t("people_note"))}</p></details>`;
+  if (!list.length && !filters.query && !filters.status) $("#new-box").open = true;
   $("#ex").onclick = guard(async () => { const e = await api("/api/example/load", "POST"); location.hash = "#/encargos/" + e.id; });
   $("#new").onsubmit = guard(async (ev) => { ev.preventDefault(); const e = await api("/api/engagements", "POST", formBody(ev.target)); location.hash = "#/encargos/" + e.id; });
+  const find = $("#find");
+  let typing;
+  const search = guard(async () => {
+    filters = { query: find.query.value.trim(), status: find.status.value };
+    try { sessionStorage.setItem("drucker-filters", JSON.stringify(filters)); } catch {}
+    const asked = JSON.stringify(filters), found = await loadEngagements();
+    if (find.isConnected && asked === JSON.stringify(filters)) $("#eng-list").innerHTML = engagementTable(found);
+  });
+  find.onsubmit = (ev) => { ev.preventDefault(); search(); };
+  find.query.oninput = () => { clearTimeout(typing); typing = setTimeout(search, 200); };
+  find.status.onchange = search;
+  $("#eng-list").onclick = (event) => { const row = event.target.closest("tr.click"); if (row && !event.target.closest("a")) $("a", row).click(); };
+}
+let filters = (() => { try { return JSON.parse(sessionStorage.getItem("drucker-filters")) || {}; } catch { return {}; } })();
+filters = { query: filters.query || "", status: filters.status || "" };
+const loadEngagements = () => api("/api/engagements?" + new URLSearchParams(Object.entries(filters).filter(([, v]) => v)));
+const dateText = (iso) => (iso ? new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso.slice(0, 10))) : "");
+const stateChip = (state) => `<span class="chip ${{ accepted: "ok", changes: "bad", review: "warn" }[state] || ""}">${esc(t("ds_" + state))}</span>`;
+function engagementTable(list) {
+  if (!list.length) return `<p class="muted">${esc(t(filters.query || filters.status ? "no_match" : "none"))}</p>`;
+  const work = (e) => (e.deliverables.total ? `${e.deliverables.accepted}/${e.deliverables.total}` : "—");
+  return `<div class="scroll"><table class="stack"><thead><tr><th>${esc(t("name"))}</th><th>${esc(t("client"))}</th><th>${esc(t("status"))}</th><th>${esc(t("accepted_of"))}</th><th>${esc(t("next_due"))}</th><th>${esc(t("budget"))}</th></tr></thead><tbody>
+  ${list.map((e) => `<tr class="click"><td><a href="#/encargos/${pathId(e.id)}">${esc(e.name)}</a></td><td data-label="${esc(t("client"))}">${esc(e.client_name || "—")}</td><td data-label="${esc(t("status"))}"><span class="chip">${esc(t("s_" + e.status))}</span></td>
+    <td class="num" data-label="${esc(t("accepted_of"))}">${work(e)}</td><td class="num" data-label="${esc(t("next_due"))}">${esc(dateText(e.deliverables.next_due) || "—")}</td><td class="num" data-label="${esc(t("budget"))}">${budgetText(e)}</td></tr>`).join("")}
+  </tbody></table></div>`;
+}
+// What needs attention across the open engagements, each line one click from the exact item.
+function attentionCard(tray) {
+  if (!tray.items.length) return `<p class="muted" id="tray">${esc(t("tray_empty"))}</p>`;
+  const tone = { overdue: "bad", soon: "warn", open: "" };
+  const line = (i) => `<li><a href="${esc(i.path.slice(1))}">${esc(i.title)}</a> <span class="chip ${tone[i.when]}">${esc(t("tk_" + i.kind))}${i.count ? " · " + i.count : ""}</span>
+    ${i.due ? `<span class="chip ${tone[i.when]}">${esc(i.when === "overdue" ? t("overdue") + " · " : "")}${esc(dateText(i.due))}</span>` : ""}
+    ${i.amount ? `<span class="num">${esc(i.amount)} ${esc(i.currency)}</span>` : ""}${i.title === i.engagement ? "" : `<span class="muted small">${esc(i.engagement)}</span>`}</li>`;
+  const owed = Object.entries(tray.payments).map(([c, v]) => `${v} ${c}`).join(" · ");
+  const first = tray.items.slice(0, 6), rest = tray.items.slice(6);
+  return `<section id="tray" class="card" aria-labelledby="tray-title"><h2 id="tray-title">${esc(t("tray"))} <span class="muted small">${tray.items.length}${owed ? " · " + esc(t("owed")) + " " + esc(owed) : ""}</span></h2>
+    <ul class="plain tray">${first.map(line).join("")}</ul>${rest.length ? `<details><summary>${esc(t("tray_more"))} (${rest.length})</summary><ul class="plain tray">${rest.map(line).join("")}</ul></details>` : ""}</section>`;
 }
 const budgetText = (e) => (e.budget_min == null && e.budget_max == null ? "—" : `${e.budget_min ?? "?"}–${e.budget_max ?? "?"} ${esc(e.currency)}`);
 function formBody(form) {
@@ -177,7 +220,7 @@ function formBody(form) {
 // ---------- Encargos: file
 const KINDS = {
   assumption: { cols: ["text"], fields: [["text", "text"]] },
-  question: { cols: ["text"], fields: [["text", "text"]] },
+  question: { cols: ["text", "status", "answer"], fields: [["text", "text"], ["status", "select", ["open", "answered"]], ["answer", "text"]] },
   scope: { cols: ["title", "status", "origin", "deliverable"], fields: [["title", "text"], ["detail", "text"], ["status", "select", ["proposed", "agreed", "done", "dropped"]], ["origin", "select", ["initial", "agreement", "change"]], ["deliverable", "text"]] },
   milestone: { cols: ["title", "due", "status"], fields: [["title", "text"], ["due", "date"], ["status", "select", ["planned", "in_progress", "done", "late", "blocked"]], ["note", "text"]] },
   material: { cols: ["title", "kind", "ref"], fields: [["title", "text"], ["kind", "select", ["path", "url", "atlas", "note"]], ["ref", "text"], ["note", "text"]] },
@@ -186,19 +229,60 @@ const KINDS = {
   payment: { cols: ["title", "kind", "amount", "status", "date", "source"], fields: [["title", "text"], ["kind", "select", ["invoice", "payment"]], ["amount", "number"], ["currency", "text"], ["status", "select", ["planned", "issued", "paid", "overdue"]], ["date", "date"], ["ledger_id", "text"]] },
 };
 const FIELD_LABEL = { ledger_id: "ledger_ref", origin: "origin_f", hours: "hours_f", part: "part_f", family: "family_f", option: "option_f", units: "units_f" };
-let tab = "scope";
+let tab = "deliverables";
+
+// ---------- The decision the work came from and the proofs it cites
+function basisCard(basis) {
+  if (!basis) return "";
+  const tone = { current: "ok", kept: "ok", changed: "bad", missing: "bad", unavailable: "warn", unsupported: "", unchecked: "" };
+  const proof = (i) => `<li data-proof="${i.position}"><blockquote>${esc(i.excerpt)}</blockquote>
+    <div class="bar tight"><span class="chip ${tone[i.state]}">${esc(t("bs_" + i.state))}</span> <hoard-links describe="false">${esc(i.address)}</hoard-links></div>
+    ${i.current_excerpt && i.state === "changed" ? `<p class="small"><strong>${esc(t("basis_now"))}</strong> ${esc(i.current_excerpt)}</p>` : ""}
+    ${i.accepted ? `<p class="muted small">${esc(t("basis_before"))} ${esc(i.accepted.previous.excerpt)}</p>` : ""}
+    ${i.state === "changed" ? `<form class="bar tight" data-accept="${i.position}"><label class="grow">${esc(t("note"))}<input name="note" /></label><button class="small">${esc(t("basis_accept"))}</button></form>` : ""}</li>`;
+  const [decision, ...evidence] = basis.items;
+  return `<section class="card" aria-labelledby="basis-title"><div class="detail-title"><h2 id="basis-title">${esc(t("basis"))}</h2>
+    ${basis.outdated.length ? `<span class="chip bad">${esc(t("basis_outdated"))} · ${basis.outdated.length}</span>` : ""}
+    <button type="button" class="small" data-check-basis>${esc(t("basis_check"))}</button><span class="muted small" data-basis-status role="status">${basis.checked ? esc(t("basis_checked") + " " + basis.checked.slice(0, 16).replace("T", " ")) : ""}</span></div>
+    <ul class="plain proofs">${proof(decision)}</ul>
+    ${evidence.length ? `<details${basis.outdated.length ? " open" : ""}><summary>${esc(t("basis_proofs"))} (${evidence.length})</summary><ul class="plain proofs">${evidence.map(proof).join("")}</ul></details>` : ""}</section>`;
+}
+function bindBasis(engagementId, after) {
+  const box = $("#basis");
+  if (!box?.firstElementChild) return;
+  const show = (basis, note) => {
+    box.innerHTML = basisCard(basis);
+    bindBasis(engagementId, after);
+    if (note) $("[data-basis-status]", box).textContent = note;
+    after?.();
+  };
+  $("[data-check-basis]", box).onclick = guard(async (ev) => {
+    ev.target.disabled = true;
+    $("[data-basis-status]", box).textContent = t("loading");
+    try {
+      const b = await api(`/api/engagements/${pathId(engagementId)}/basis/check`, "POST");
+      show(b, b.unavailable_apps.length ? t("basis_silent") + " " + b.unavailable_apps.join(", ") : "");
+    } finally { ev.target.disabled = false; }
+  });
+  $$("[data-accept]", box).forEach((form) => (form.onsubmit = guard(async (ev) => {
+    ev.preventDefault();
+    show(await api(`/api/engagements/${pathId(engagementId)}/basis/${form.dataset.accept}/accept`, "POST", { note: form.note.value }));
+    toast(t("saved"));
+  })));
+}
 
 async function fileView(id, revision = routeRevision) {
   const [e, templateList] = await Promise.all([api("/api/engagements/" + id), api("/api/templates")]);
   if (revision !== routeRevision) return;
   ctx.engagement = e.id;
   ctx.deliverable = null;
-  const tabs = ["scope", "milestone", "material", "decision", "effort", "assumption", "question", "deliverables", "payment", "changes", "refs", "history"];
+  const tabs = ["deliverables", "scope", "milestone", "question", "decision", "material", "payment", "effort", "assumption", "changes", "refs", "history"];
   const types = templateList.templates;
   main.innerHTML = `<p><a href="#/encargos">← ${esc(t("back"))}</a></p>
   <div class="detail-title"><h1 id="engagement-title" tabindex="-1">${esc(e.name)}</h1>${copyAddress("engagement", e.id)}</div>
-  <p class="intro">${esc(t("people_note"))}</p>
-  <form id="head" class="grid">
+  <p class="intro">${[e.client_name, t("s_" + e.status), e.deliverables.length ? `${e.deliverables.filter((d) => d.state === "accepted").length}/${e.deliverables.length} ${t("accepted_of").toLowerCase()}` : ""].filter(Boolean).map(esc).join(" · ")}</p>
+  <div id="basis">${basisCard(e.basis)}</div>
+  <details class="card" id="head-box"><summary>${esc(t("eng_data"))}</summary><form id="head" class="grid">
     <label>${esc(t("name"))}<input name="name" value="${esc(e.name)}" required /></label>
     <label>${esc(t("client"))}<input name="client_name" value="${esc(e.client_name)}" /></label>
     <label>${esc(t("client_ref"))}<input name="people_id" value="${esc(e.client_ref?.id || "")}" /></label>
@@ -209,9 +293,10 @@ async function fileView(id, revision = routeRevision) {
     <label>${esc(t("eng_type"))}<select name="kind">${types.map((x) => `<option value="${x.type}"${x.type === e.kind ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
     <label class="wide">${esc(t("origin"))}<textarea name="origin">${esc(e.origin)}</textarea></label>
     <label class="wide">${esc(t("notes"))}<textarea name="notes">${esc(e.notes)}</textarea></label>
-    <div class="bar"><button class="primary">${esc(t("save"))}</button><button type="button" id="del" class="danger">${esc(t("delete"))}</button></div></form>
+    <div class="bar"><button class="primary">${esc(t("save"))}</button><button type="button" id="del" class="danger">${esc(t("delete"))}</button></div></form><p class="muted small">${esc(t("people_note"))}</p></details>
   <div class="tabs" role="tablist" aria-label="${esc(t("sections"))}">${tabs.map((k) => `<button role="tab" id="tab-${k}" data-tab="${k}" aria-controls="pane" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}">${esc(t("tab_" + k))}</button>`).join("")}</div>
   <div id="pane" role="tabpanel" tabindex="0" aria-labelledby="tab-${tab}"></div>`;
+  bindBasis(e.id);
   $("#head").onsubmit = guard(async (ev) => {
     ev.preventDefault();
     const f = new FormData(ev.target), body = {};
@@ -260,10 +345,29 @@ async function pane(e) {
   if (tab === "changes") return changesPane(e, el);
   if (tab === "refs") return refsPane(e, el);
   if (tab === "deliverables") {
-    el.innerHTML = (e.deliverables.map((d) => `<div class="card"><strong>${esc(d.name)}</strong> <span class="chip">${d.versions.length} ${esc(t("versions"))}</span> ${d.to_deliver ? `<span class="chip ok">${esc(t("to_deliver"))}: v${d.to_deliver}</span>` : ""}
-      <div><a href="#/revision/${pathId(d.id)}">${esc(t("open_review"))}</a></div></div>`).join("") || `<p class="muted">${esc(t("none"))}</p>`) +
-      `<form id="nd" class="bar"><label>${esc(t("new_deliverable"))}<input name="name" required /></label><label>${esc(t("kind"))}<input name="kind" placeholder="pdf, glb…" /></label><button class="primary">${esc(t("add"))}</button></form>`;
-    $("#nd").onsubmit = guard(async (ev) => { ev.preventDefault(); await api(`/api/engagements/${e.id}/deliverables`, "POST", formBody(ev.target)); await fileView(e.id); });
+    const met = (d) => { const last = d.versions.at(-1)?.review; return last ? `${last.checked.length}/${d.criteria.length}` : d.criteria.length; };
+    el.innerHTML = (e.deliverables.map((d) => `<div class="card"><div class="detail-title"><a href="#/revision/${pathId(d.id)}"><strong>${esc(d.name)}</strong></a> ${stateChip(d.state)}
+      ${d.due ? `<span class="chip">${esc(dateText(d.due))}</span>` : ""} ${d.criteria.length ? `<span class="chip">${esc(t("criteria"))} ${met(d)}</span>` : ""}
+      <span class="chip">${d.versions.length ? "v" + d.latest : esc(t("no_ver"))}</span> ${d.to_deliver ? `<span class="chip ok">${esc(t("to_deliver"))}: v${d.to_deliver}</span>` : ""}
+      ${d.versions.at(-1)?.returned?.status === "done" ? `<span class="chip ok">${esc(t("returned"))}</span>` : ""}</div></div>`).join("") || `<p class="muted">${esc(t("none"))}</p>`) +
+      `<form id="split" class="card"><h3>${esc(t("split"))}</h3><p class="muted small">${esc(t("split_help"))}</p><div id="parts"></div>
+      <div class="bar"><button type="button" id="more">${esc(t("split_more"))}</button><button class="primary">${esc(t("split_save"))}</button></div></form>`;
+    const part = () => {
+      const row = document.createElement("fieldset");
+      row.className = "grid";
+      row.innerHTML = `<legend class="sr-only">${esc(t("deliverable"))}</legend><label>${esc(t("name"))}<input name="name" required /></label><label>${esc(t("due_f"))}<input name="due" type="date" /></label>
+        <label>${esc(t("kind"))}<input name="kind" placeholder="pdf, glb…" /></label><label class="wide">${esc(t("criteria_lines"))}<textarea name="criteria" rows="2"></textarea></label>`;
+      $("#parts").append(row);
+      return row;
+    };
+    part();
+    $("#more").onclick = () => $("input", part()).focus();
+    $("#split").onsubmit = guard(async (ev) => {
+      ev.preventDefault();
+      const deliverables = $$("fieldset", ev.target).map((row) => ({ name: $("[name=name]", row).value, due: $("[name=due]", row).value || null, kind: $("[name=kind]", row).value, criteria: lines($("[name=criteria]", row).value) }));
+      await api(`/api/engagements/${e.id}/deliverables`, "POST", { deliverables });
+      toast(t("saved")); await fileView(e.id);
+    });
     return;
   }
   const def = KINDS[kind], items = e.items[kind];
@@ -561,6 +665,57 @@ function addRelated(deliverable, engagement) {
   section.replaceChildren(element);
 }
 
+// Requested against received: every acceptance criterion with what each reviewed version met.
+function criteriaCard(d) {
+  const last = d.versions.at(-1);
+  const mark = (v, c) => (v.review ? (v.review.checked.includes(c.id) ? `<span class="chip ok">${esc(t("met"))}</span>` : `<span class="chip bad">${esc(t("unmet"))}</span>`) : `<span class="muted">—</span>`);
+  const reviewed = d.versions.filter((v) => v.review || v === last);
+  const table = d.criteria.length && d.versions.length ? `<div class="scroll"><table id="matrix"><thead><tr><th>${esc(t("criterion"))}</th>${reviewed.map((v) => `<th>v${v.n}</th>`).join("")}</tr></thead><tbody>
+    ${d.criteria.map((c) => `<tr><td>${esc(c.text)}</td>${reviewed.map((v) => `<td>${mark(v, c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+    : `<ul class="plain">${d.criteria.map((c) => `<li>${esc(c.text)}</li>`).join("") || `<li class="muted">${esc(t("no_criteria"))}</li>`}</ul>`;
+  const back = last?.returned;
+  const review = last ? `<form id="rv" class="grid"><fieldset class="wide plain-set"><legend>${esc(t("check_version"))} v${last.n}</legend>
+      ${d.criteria.map((c) => `<label class="check"><input type="checkbox" name="met" value="${esc(c.id)}"${last.review?.checked.includes(c.id) ? " checked" : ""} /> ${esc(c.text)}</label>`).join("")}</fieldset>
+      <label class="wide">${esc(t("note"))}<textarea name="note" rows="2">${esc(last.review?.note || "")}</textarea></label>
+      <div class="bar"><button class="primary" value="accepted">${esc(t("accept_version"))}</button><button value="changes">${esc(t("ask_changes"))}</button>
+      ${d.basis && last.review ? `<button type="button" id="give-back">${esc(t(back?.status === "done" ? "return_again" : "return_result"))}</button>` : ""}</div></form>
+      ${back ? `<p class="small" role="status"><span class="chip ${back.status === "done" ? "ok" : "warn"}">${esc(t(back.status === "done" ? "returned" : "return_failed"))}</span> ${back.result ? linkedText(back.result.uri + (back.result.locator ? "#" + back.result.locator : "")) : esc(back.code || "")}</p>` : ""}` : "";
+  return `<section class="card" aria-labelledby="brief-title"><h2 id="brief-title">${esc(t("requested"))}</h2>${table}${review}
+    <details><summary>${esc(t("edit_brief"))}</summary><form id="brief" class="grid"><label>${esc(t("name"))}<input name="name" value="${esc(d.name)}" required /></label><label>${esc(t("due_f"))}<input name="due" type="date" value="${esc(d.due || "")}" /></label>
+    <label class="wide">${esc(t("criteria_lines"))}<textarea name="criteria" rows="4">${esc(d.criteria.map((c) => c.text).join("\n"))}</textarea></label>
+    <div class="bar"><button class="primary">${esc(t("save"))}</button><button type="button" class="danger" id="del-del">${esc(t("delete"))}</button></div></form></details></section>`;
+}
+function bindCriteria(d, last, draw) {
+  $("#brief").onsubmit = guard(async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    await draw(await api("/api/deliverables/" + pathId(d.id), "PATCH", { name: f.name.value, due: f.due.value || null, criteria: lines(f.criteria.value) }));
+    toast(t("saved"));
+  });
+  $("#del-del").onclick = guard(async () => {
+    if (!confirm(t("delete") + "?")) return;
+    await api("/api/deliverables/" + pathId(d.id), "DELETE");
+    ctx.deliverable = null;
+    location.hash = "#/encargos/" + pathId(d.engagement_id);
+  });
+  const form = $("#rv");
+  if (form) form.onsubmit = guard(async (ev) => {
+    ev.preventDefault();
+    await draw(await api(`/api/versions/${pathId(last.id)}/review`, "POST", { outcome: ev.submitter?.value || "accepted", checked: $$("[name=met]:checked", form).map((i) => i.value), note: form.note.value }));
+    toast(t("saved"));
+  });
+  const back = $("#give-back");
+  if (back) back.onclick = guard(async () => {
+    back.disabled = true;
+    try {
+      const desk = await api(`/api/versions/${pathId(last.id)}/return`, "POST");
+      await draw(desk);
+      const sent = desk.versions.at(-1).returned;
+      toast(t(sent.status === "done" ? "returned" : "return_failed"), sent.status !== "done");
+    } finally { back.disabled = false; }
+  });
+}
+
 async function reviewView(initial = null, revision = routeRevision) {
   const pick = await pickDeliverable(() => {
     if (ctx.deliverable) {
@@ -579,11 +734,15 @@ async function reviewView(initial = null, revision = routeRevision) {
     d = d || (await api("/api/deliverables/" + pathId(ctx.deliverable)));
     if (!desk.isConnected || revision !== routeRevision) return false;
     const vopts = d.versions.map((v) => `<option value="${v.id}">v${v.n}</option>`).join("");
-    desk.innerHTML = `<div class="detail-title"><h2 id="deliverable-title" tabindex="-1">${esc(d.name)} ${d.ready_deliver ? `<span class="chip ok">${esc(t("ready_deliver"))}</span>` : `<span class="chip warn">${esc(t("not_ready_deliver"))}</span>`}</h2>${copyAddress("deliverable", d.id)} <button class="small" type="button" id="related-jump">${esc(t("related_short"))}</button></div>
+    const latest = d.versions.at(-1);
+    desk.innerHTML = `<div class="detail-title"><h2 id="deliverable-title" tabindex="-1">${esc(d.name)} ${stateChip(d.state)} ${d.ready_to_deliver ? `<span class="chip ok">${esc(t("ready_deliver"))}</span>` : `<span class="chip warn">${esc(t("not_ready_deliver"))}</span>`}</h2>${copyAddress("deliverable", d.id)} <button class="small" type="button" id="related-jump">${esc(t("related_short"))}</button></div>
+    <p class="muted"><a href="#/encargos/${pathId(d.engagement_id)}">${esc(pick.engagement?.name || t("pick_eng"))}</a>${d.due ? " · " + esc(t("due_f")) + " " + esc(dateText(d.due)) : ""}</p>
     ${d.warnings.map((w) => `<div class="warnbox">${esc(w)}</div>`).join("")}
-    <div class="scroll"><table><thead><tr><th>v</th><th>${esc(t("file_ref"))}</th><th>SHA-256</th><th>${esc(t("note"))}</th><th></th></tr></thead><tbody>
-    ${d.versions.map((v) => `<tr tabindex="-1" data-version-id="${esc(v.id)}"><td>v${v.n}</td><td>${linkedText(v.file_ref.ref)}</td><td class="num" title="${esc(v.sha256 || "")}">${esc(shortHash(v.sha256))}</td><td>${linkedText(v.note)}</td>
-      <td>${d.to_deliver === v.n ? `<span class="chip ok">${esc(t("to_deliver"))}</span>` : `<button class="small" data-deliver="${v.n}">${esc(t("mark_deliver"))}</button>`} ${copyAddress("version", v.id)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">${esc(t("none"))}</td></tr>`}</tbody></table></div>
+    ${criteriaCard(d)}
+    <div id="basis">${basisCard(d.basis)}</div>
+    <h2>${esc(t("versions_t"))}</h2><div class="scroll"><table><thead><tr><th>v</th><th>${esc(t("file_ref"))}</th><th>SHA-256</th><th>${esc(t("note"))}</th><th></th></tr></thead><tbody>
+    ${d.versions.map((v) => `<tr tabindex="-1" data-version-id="${esc(v.id)}"><td>v${v.n}</td><td>${linkedText(v.file_ref.ref || (v.file_ref.atlas ? "hoard://atlas/file/" + (v.file_ref.atlas.id || v.file_ref.atlas) : ""))}</td><td class="num" title="${esc(v.sha256 || "")}">${esc(shortHash(v.sha256))}</td><td>${linkedText(v.note)}</td>
+      <td>${d.to_deliver === v.n ? `<span class="chip ok">${esc(t("to_deliver"))}</span>` : `<button class="small" data-deliver="${v.n}">${esc(t("mark_deliver"))}</button>`} <a class="small" href="#/paquete/${pathId(v.id)}">${esc(t("pkg_from"))}</a> ${copyAddress("version", v.id)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">${esc(t("none"))}</td></tr>`}</tbody></table></div>
     <form id="av" class="bar"><label>${esc(t("file_ref"))}<input name="file_ref" required size="36" /></label><label>${esc(t("sha"))}<input name="sha256" size="20" /></label><label>${esc(t("note"))}<input name="note" /></label><button class="primary">${esc(t("add_version"))}</button></form>
     <h2>${esc(t("comments"))}</h2>
     ${d.comments.map((c) => `<div class="card"><span class="chip ${c.status}">${esc(t("c_" + c.status))}</span> ${c.stale ? `<span class="chip stale">${esc(t("stale"))}</span>` : ""} <strong>v${c.version}</strong>
@@ -593,6 +752,8 @@ async function reviewView(initial = null, revision = routeRevision) {
     ${d.versions.length ? `<form id="ac" class="grid card"><label>${esc(t("on_version"))}<select name="version_id">${vopts}</select></label><label>${esc(t("author"))}<input name="author" /></label>
       <label>${esc(t("anchor"))}<select name="anchor_kind"><option value="">${esc(t("a_none"))}</option>${["page", "region", "time", "object"].map((k) => `<option value="${k}">${esc(t("a_" + k))}</option>`).join("")}</select></label><label>${esc(t("anchor_value"))}<input name="anchor_value" placeholder="3 · 10,20,100,50 · 12.5-18 · B7" /></label>
       <label class="wide">${esc(t("text"))}<textarea name="text" required></textarea></label><div><button class="primary">${esc(t("add_comment"))}</button></div></form>` : ""}`;
+    bindBasis(d.engagement_id);
+    bindCriteria(d, latest, draw);
     $("#related-jump").onclick = () => focusAt($("#related"));
     const existing = $("#related hoard-related");
     if (!existing) addRelated(d, pick.engagement);
@@ -623,13 +784,14 @@ async function reviewView(initial = null, revision = routeRevision) {
 }
 
 // ---------- Paquete
-async function packageView() {
+async function packageView(chosen = null, revision = routeRevision) {
   const pick = await pickDeliverable(() => packageView().catch(fail));
+  if (revision !== routeRevision) return;
   main.innerHTML = `<h1>${esc(t("pkg_title"))}</h1><p class="intro">${esc(t("pkg_intro"))}</p><div class="bar">${pick.html}</div><div id="pk"></div>`;
   pick.bind();
-  const d = pick.dels.find((x) => x.id === ctx.deliverable);
+  const d = pick.engagement?.deliverables.find((x) => x.id === ctx.deliverable);
   if (!d) return;
-  $("#pk").innerHTML = `<form id="pf" class="grid"><label>${esc(t("version"))}<select name="version">${d.versions.map((v) => `<option value="${v.n}"${v.n === (d.to_deliver || d.latest) ? " selected" : ""}>v${v.n}</option>`).join("")}</select></label>
+  $("#pk").innerHTML = `<form id="pf" class="grid"><label>${esc(t("version"))}<select name="version">${d.versions.map((v) => `<option value="${v.n}"${v.n === (chosen || d.to_deliver || d.latest) ? " selected" : ""}>v${v.n}</option>`).join("")}</select></label>
     <label class="wide">${esc(t("editable"))}<textarea name="editable"></textarea></label><label class="wide">${esc(t("exports"))}<textarea name="exports"></textarea><span class="muted small">${esc(t("pkg_atlas_hint"))}</span></label>
     <label class="wide">${esc(t("examples"))}<textarea name="examples"></textarea></label><label class="wide">${esc(t("sources"))}<textarea name="sources"></textarea></label>
     <label class="wide">${esc(t("instructions"))}<textarea name="instructions"></textarea></label><label class="wide">${esc(t("limitations"))}<textarea name="limitations"></textarea></label>
