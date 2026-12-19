@@ -109,3 +109,5 @@ The `skills` block of `faustus-plugin.json` requests `engagement-proposal-and-de
 ## Central memory
 
 The manifest's `x-knowledge` block declares central-memory writes (none) and events available for indexing (none). Its read-only catalog can read `deliverables`, `engagements`, `items`, `versions`.
+
+The read-only `drucker_link_health` tool takes no arguments. It returns the app ID and version through the authenticated HTTP tool call without reading engagement records.

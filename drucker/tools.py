@@ -1,7 +1,7 @@
 """One tool catalogue for MCP and HTTP (``/api/agent/call``). Names carry the ``drucker_`` prefix."""
 from __future__ import annotations
 
-from . import attention, calibration, decisions, engagements, examples, family_memory, handoffs, links, package, proposal, review, scope, templates, texts
+from . import __version__, attention, calibration, decisions, engagements, examples, family_memory, handoffs, links, package, proposal, review, scope, templates, texts
 from .errors import err
 from .models import ITEM_KINDS as _K, ITEM_MODELS
 
@@ -115,6 +115,8 @@ SPECS = [
      lambda a: family_memory.address_target(a["kind"], a["id"])),
     ("drucker_related", "Find family memory items related to an eligible deliverable. Only its saved title is queried. Returns a distinct reason when the item is private or the memory is unavailable.",
      {"uri": f()}, ["uri"], True, False, lambda a: family_memory.related(a["uri"])),
+    ("drucker_link_health", "Check the HTTP tool connection. Comprobar la conexión HTTP de herramientas.",
+     {}, [], True, False, lambda _: {"ok": True, "app": "drucker", "version": __version__}),
     ("drucker_engagements", "List engagements (encargos) with client, status and budget range. Optional status and name/client text filter.",
      {"status": f(enum=["lead", "active", "paused", "closed"]), "query": f()}, [], True, False,
      lambda a: engagements.list_engagements(a.get("status"), a.get("query"))),

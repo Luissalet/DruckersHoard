@@ -21,7 +21,7 @@ from drucker.hoard_link import where
 from helpers import make_files
 
 FAMILY = {"engagement_from_decision", "attach_delivery_revision", "family_delivery_get", "family_reference_status"}
-EXPECTED = FAMILY | {"drucker_attention", "drucker_breakdown", "drucker_deliverable_delete", "drucker_version_review", "drucker_version_return",
+EXPECTED = FAMILY | {"drucker_link_health", "drucker_attention", "drucker_breakdown", "drucker_deliverable_delete", "drucker_version_review", "drucker_version_return",
                      "drucker_basis_check", "drucker_basis_accept",
                      
     "drucker_address_resolve", "drucker_related","drucker_engagements", "drucker_engagement_get", "drucker_engagement_save", "drucker_item_save", "drucker_item_delete",
@@ -185,6 +185,24 @@ def test_agent_route_requires_the_token_and_lists_tools(client, data_dir):
     assert bad.status_code == 422 and "engagement_id" in bad.json()["error"]
     assert client.post("/api/agent/call", json={"name": "nope"}, headers={"Authorization": f"Bearer {token}"}).status_code == 404
     assert {t["name"] for t in client.get("/api/agent/tools").json()} == EXPECTED
+
+
+def test_link_health_does_not_read_engagement_data(client, data_dir, monkeypatch):
+    from drucker import __version__, db
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Health must not open engagement data")
+
+    token = (data_dir / "mcp-token").read_text().strip()
+    monkeypatch.setattr(db, "connect", forbidden)
+    rows = client.get("/api/agent/tools").json()
+    probe = next(row for row in rows if row["name"] == "drucker_link_health")
+    assert probe["annotations"]["readOnlyHint"] is True
+    assert not probe["inputSchema"].get("required")
+    response = client.post("/api/agent/call", json={"name": probe["name"], "arguments": {}},
+                           headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+    assert response.json()["result"] == {"ok": True, "app": "drucker", "version": __version__}
 
 
 def test_catalogue_conventions():

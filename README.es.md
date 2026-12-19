@@ -109,3 +109,5 @@ El bloque `skills` de `faustus-plugin.json` solicita `engagement-proposal-and-de
 ## Memoria central
 
 El bloque `x-knowledge` del manifiesto declara los tipos de escritura en la memoria central (ninguno) y los eventos que se pueden indexar (ninguno). El catálogo de solo lectura puede consultar `deliverables`, `engagements`, `items`, `versions`.
+
+La herramienta de solo lectura `drucker_link_health` acepta una llamada HTTP autenticada sin argumentos. Devuelve el ID y la versión de la app sin consultar los expedientes.
