@@ -21,7 +21,7 @@ from drucker.hoard_link import where
 from helpers import make_files
 
 FAMILY = {"engagement_from_decision", "attach_delivery_revision", "family_delivery_get", "family_reference_status"}
-EXPECTED = FAMILY | {"drucker_link_health", "drucker_attention", "drucker_breakdown", "drucker_deliverable_delete", "drucker_version_review", "drucker_version_return",
+EXPECTED = FAMILY | {"drucker_scope_check", "drucker_link_health", "drucker_attention", "drucker_breakdown", "drucker_deliverable_delete", "drucker_version_review", "drucker_version_return",
                      "drucker_basis_check", "drucker_basis_accept",
                      
     "drucker_address_resolve", "drucker_related","drucker_engagements", "drucker_engagement_get", "drucker_engagement_save", "drucker_item_save", "drucker_item_delete",
@@ -44,7 +44,7 @@ def test_health_and_token_file_created_at_start(client, data_dir):
 
 def test_ui_and_static_are_served(client):
     html = client.get("/").text
-    assert 'data-hoard-app="drucker"' in html and "Oficina de encargos" in html
+    assert 'data-hoard-app="drucker"' in html and "eng-nav" in html
     assert client.get("/static/app.js").status_code == 200 and client.get("/static/hoard-theme.css").status_code == 200
     assert client.get("/api/copilot/launcher.js").status_code == 200
     assert client.get("/api/copilot/info").status_code == 200
@@ -184,7 +184,8 @@ def test_agent_route_requires_the_token_and_lists_tools(client, data_dir):
     bad = client.post("/api/agent/call", json={"name": "drucker_engagement_get", "arguments": {}}, headers={"Authorization": f"Bearer {token}"})
     assert bad.status_code == 422 and "engagement_id" in bad.json()["error"]
     assert client.post("/api/agent/call", json={"name": "nope"}, headers={"Authorization": f"Bearer {token}"}).status_code == 404
-    assert {t["name"] for t in client.get("/api/agent/tools").json()} == EXPECTED
+    names = {t["name"] for t in client.get("/api/agent/tools").json()}
+    assert {name for name in names if not name.startswith("proposal_")} == EXPECTED and "proposal_ready" in names
 
 
 def test_link_health_does_not_read_engagement_data(client, data_dir, monkeypatch):

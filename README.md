@@ -2,7 +2,7 @@
 
 [Leer en español](README.es.md)
 
-Drucker's Hoard, labelled «Oficina de encargos» in the Spanish interface, keeps one file per professional engagement and helps you compare scope changes, draft proposals, review deliverables and assemble delivery packages.
+Drucker's Hoard keeps one file per professional engagement and helps you compare scope changes, draft proposals, review deliverables and assemble delivery packages.
 
 Contacts stay in People, payments in Ledger and source files in Atlas. The engagement file can hold references (`{app, id}`, a path or a URL), while a delivery ZIP contains the selected local files. A payment entered without a Ledger reference is marked `manual`.
 
@@ -42,7 +42,19 @@ python3 -m venv .venv
 | Review | Compares what was requested with each version received, criterion by criterion. Accept a version or ask for changes with a note. Deliverable versions with file references (path, URL, Atlas file or family address) and optional SHA-256. A local file is hashed if it exists. Comments attach to a version and optionally to a page, region, time range or object. Comments can be open, fixed in a later version or marked won't fix. One version can be marked for delivery. Open comments become stale when there is a later version with a different hash or either hash is unknown. |
 | Package | Verify without creating a package. Checks cover local files, any expected hashes, recognised file formats, declared source authorisations, instructions and limitations. A successful build writes `manifest.json` and `package.zip` for that package ID and offers the ZIP for download. Each successful build keeps its own download. |
 
-UI text is in Spanish (Spain) and English (switch in the header; the choice is remembered).
+The list of engagements stays on the left with its search, and the details of the open one on the right. Each deliverable can carry its hours: the engagement adds up what is left. UI text is in Spanish (Spain) and English (switch in the header; the choice is remembered).
+
+## Questions from other apps
+
+- **Is it already agreed?** An email, a note or a message from any app is compared with the scope of the engagement it belongs to. The answer is yes, no or partly, with what falls outside and its hours (`drucker_scope_check`). When no open engagement is about it, it says so.
+- An engagement is handed to other apps as tasks with dates and hours (`task/json`), so a planner can say whether the dates hold. It also comes as a Markdown report and as a Word proposal.
+- Any file of the family can be added as a version of a deliverable, and a web address as material of the engagement.
+
+Engagements and deliverables can be looked at by selecting them and pressing Space. Ctrl K searches and offers what can be done with the selection.
+
+## Changes proposed by an agent
+
+An agent can propose changes to the details, the scope or the deliverables of an engagement without touching them. They are shown in place, and you keep some, discard others or undo the ones you kept. If the value has changed in the meantime, the proposal says so.
 
 ## Work that starts from a decision
 
@@ -92,7 +104,7 @@ The `drucker_engagement_save` schema lists the fields for each item kind. A new 
 - REST uses `/api/...`. Browse the API at `/docs` or read `/openapi.json`. The API refuses modifying requests whose browser `Origin` host differs from the request `Host`. Create a proposal draft with `POST /api/engagements/{id}/proposal`, download Markdown, HTML or DOCX at `GET /api/engagements/{id}/proposal.{ext}` and download a built package at `GET /api/packages/{id}/zip`.
 - MCP (stdio). Run `python -m drucker.mcp_server` with the same virtual environment. The bridge can list Drucker tools before the app starts. Calls go to `POST /api/agent/call` with the app bearer token. Set `DRUCKER_URL` for a different local HTTP port and `DRUCKER_TOKEN_FILE` for a different token path. The default URL is `http://127.0.0.1:5246` and the default token file is `mcp-token` in the data folder selected by `DRUCKER_DATA` or the repository default. If the app starts with `--data-dir`, point the bridge to the same folder. `GET /api/agent/tools` lists the app tools over HTTP.
 
-  Drucker tools. `drucker_engagements`, `drucker_engagement_get`, `drucker_engagement_save`, `drucker_item_save`, `drucker_item_delete`, `drucker_history`, `drucker_scope_compare`, `drucker_proposal`, `drucker_review`, `drucker_deliverable_save`, `drucker_version_add`, `drucker_comment_add`, `drucker_comment_status`, `drucker_deliver_select`, `drucker_package_verify`, `drucker_package`, `drucker_settings`, `drucker_example`, `drucker_bands_suggest`, `drucker_refs_resolve`, `drucker_synonyms`, `drucker_proposal_templates`, `drucker_scope_decide`, `drucker_change_orders`. Read-only tools declare `readOnlyHint`. `drucker_item_delete` declares `destructiveHint`. `drucker_proposal` writes a file for `docx`.
+  Drucker tools. `drucker_engagements`, `drucker_engagement_get`, `drucker_engagement_save`, `drucker_item_save`, `drucker_item_delete`, `drucker_history`, `drucker_scope_compare`, `drucker_proposal`, `drucker_review`, `drucker_deliverable_save`, `drucker_version_add`, `drucker_comment_add`, `drucker_comment_status`, `drucker_deliver_select`, `drucker_package_verify`, `drucker_package`, `drucker_settings`, `drucker_example`, `drucker_bands_suggest`, `drucker_refs_resolve`, `drucker_synonyms`, `drucker_proposal_templates`, `drucker_scope_decide`, `drucker_change_orders`, `drucker_scope_check`. Proposals use `proposal_list`, `proposal_get`, `proposal_ready`, `proposal_decide` and `proposal_undo`. Read-only tools declare `readOnlyHint`. `drucker_item_delete` declares `destructiveHint`. `drucker_proposal` writes a file for `docx`.
 - Open by address. Engagements, deliverables, items and saved versions have family addresses. The workbench opens the addressed view and highlights the record. Eligible deliverables can show related results from central memory below the review, using the saved title.
 - The common Copilot panel and launcher use `/api/copilot/*`. `window.hoardCopilot` reports the current page, tab, engagement and deliverable when available. `/api/copilot/info` returns local metadata and the last discovered destination; the launcher checks the destination when the panel opens. `DRUCKER_FAUSTUS_URL` or the shared `HOARD_FAUSTUS_URL` can override the relay URL.
 

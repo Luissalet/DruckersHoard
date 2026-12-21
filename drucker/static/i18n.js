@@ -1,5 +1,6 @@
 export const TEXT = {
   es: {
+    one_eng: "Encargo", not_checked: "Sin verificar", cmp_how: "Cómo se compara", advised: "aconsejado", pick_first: "Elige un encargo", no_deliverables: "Este encargo no tiene entregables", left: "Queda por hacer", details_key: "Ficha", list_key: "Lista", attention_key: "Por atender",
     find_eng: "Buscar encargo o cliente", all_states: "Todos", no_match: "Ningún encargo coincide con la búsqueda.", accepted_of: "Entregables aceptados", next_due: "Próxima entrega",
     tray: "Por atender", tray_empty: "Nada pendiente de atender.", tray_more: "Ver el resto", owed: "por cobrar", overdue: "vencido",
     tk_deliverable: "Entrega", tk_review: "Versión por revisar", tk_changes: "Cambios pedidos", tk_return: "Resultado por devolver", tk_basis: "Pruebas que han cambiado",
@@ -55,7 +56,7 @@ export const TEXT = {
     anchor: "Ancla", a_none: "Sin ancla", a_page: "Página", a_region: "Región", a_time: "Tiempo (s)", a_object: "Objeto/celda", anchor_value: "Valor del ancla",
     c_open: "Abierto", c_fixed: "Corregido", c_wontfix: "No se corrige", stale: "obsoleto", fixed_in: "Corregido en versión", mark_fixed: "Corregido", wont: "No se corrige", reopen: "Reabrir",
     ready_deliver: "Lista para entregar", not_ready_deliver: "Aún no", hash_unknown: "sin hash",
-    pkg_title: "Paquete de entrega", pkg_intro: "Reúne archivos editables, exportaciones, fuentes de datos autorizadas, instrucciones y límites reales. No queda listo si falla una comprobación.",
+    pkg_title: "Paquete de entrega", 
     version: "Versión", editable: "Archivos editables (uno por línea)", exports: "Exportaciones (una por línea)", examples: "Ejemplos (uno por línea)",
     sources: "Fuentes de datos (nombre | si/no autorizada)", instructions: "Instrucciones", limitations: "Límites reales (uno por línea)", verify: "Verificar", build: "Construir paquete",
     pkg_ready: "Paquete listo", pkg_failed: "Paquete NO listo", download_zip: "Descargar zip", checks: "Comprobaciones",
@@ -85,6 +86,7 @@ export const TEXT = {
     family_stopped: "La memoria central no está en marcha.", family_error: "La memoria central no ha podido contestar.",
   },
   en: {
+    one_eng: "Engagement", not_checked: "Not verified", cmp_how: "How it compares", advised: "advised", pick_first: "Pick an engagement", no_deliverables: "This engagement has no deliverables", left: "Left to do", details_key: "Details", list_key: "List", attention_key: "Needs attention",
     find_eng: "Find an engagement or client", all_states: "All", no_match: "No engagement matches the search.", accepted_of: "Deliverables accepted", next_due: "Next delivery",
     tray: "Needs attention", tray_empty: "Nothing needs attention.", tray_more: "Show the rest", owed: "to collect", overdue: "overdue",
     tk_deliverable: "Delivery", tk_review: "Version to review", tk_changes: "Changes requested", tk_return: "Result to send back", tk_basis: "Proofs that changed",
@@ -140,7 +142,7 @@ export const TEXT = {
     anchor: "Anchor", a_none: "No anchor", a_page: "Page", a_region: "Region", a_time: "Time (s)", a_object: "Object/cell", anchor_value: "Anchor value",
     c_open: "Open", c_fixed: "Fixed", c_wontfix: "Won't fix", stale: "stale", fixed_in: "Fixed in version", mark_fixed: "Fixed", wont: "Won't fix", reopen: "Reopen",
     ready_deliver: "Ready to deliver", not_ready_deliver: "Not yet", hash_unknown: "no hash",
-    pkg_title: "Delivery package", pkg_intro: "Gathers editable files, exports, authorised data sources, instructions and real limits. It is not ready if any check fails.",
+    pkg_title: "Delivery package", 
     version: "Version", editable: "Editable files (one per line)", exports: "Exports (one per line)", examples: "Examples (one per line)",
     sources: "Data sources (name | yes/no authorised)", instructions: "Instructions", limitations: "Real limitations (one per line)", verify: "Verify", build: "Build package",
     pkg_ready: "Package ready", pkg_failed: "Package NOT ready", download_zip: "Download zip", checks: "Checks",

@@ -1,7 +1,7 @@
 """One tool catalogue for MCP and HTTP (``/api/agent/call``). Names carry the ``drucker_`` prefix."""
 from __future__ import annotations
 
-from . import __version__, attention, calibration, decisions, engagements, examples, family_memory, handoffs, links, package, proposal, review, scope, templates, texts
+from . import __version__, asks, attention, calibration, decisions, engagements, examples, family_memory, handoffs, links, package, proposal, review, scope, templates, texts
 from .errors import err
 from .models import ITEM_KINDS as _K, ITEM_MODELS
 
@@ -16,7 +16,8 @@ EID = {"engagement_id": f(description="Engagement id")}
 DID = {"deliverable_id": f(description="Deliverable id")}
 ITEM_KINDS = list(_K)
 BRIEF = {"name": f(), "kind": f(), "due": f(description="YYYY-MM-DD; empty clears it"),
-         "criteria": f("array", items=f(), description="Acceptance criteria, one text each")}
+         "criteria": f("array", items=f(), description="Acceptance criteria, one text each"),
+         "hours": f("number", minimum=0, description="Hours of work left")}
 ENVELOPE = ["v", "request_id", "flow_id", "origin", "scope", "project", "payload"]
 PKG = {**DID, "version": f(description="Version number (1, 2...) or version id"),
        "spec": f("object", description="{editable_files, exports, data_sources:[{name,authorised}], instructions, examples, limitations}")}
@@ -141,6 +142,9 @@ SPECS = [
       "context": OBJ, "bands": OBJ, "hourly_rate": OBJ,
       "synonyms": f("array", description="Extra groups of words that mean the same, e.g. [[\"informe\", \"reporte\"]]; added to the engagement's and the shared ones")},
      ["request"], True, False, _scope_compare),
+    ("drucker_scope_check", "Is this already agreed? (¿entra en lo acordado?) Give a message, an email or a transcript: the sentences that ask for something are compared with the agreed scope of the engagement it belongs to (engagement_id, or the open one whose client, name and scope it talks about). Answers in one sentence with the hours outside, and each request with its class. Nothing is saved; drucker_scope_decide records what is decided.",
+     {"text": f(), "engagement_id": f(), "title": f(description="Subject of the message"), "about": f(description="Family address of where it was written")}, ["text"], True, False,
+     lambda a: asks.scope_check(a["text"], a.get("engagement_id"), a.get("title", ""), a.get("about"), _scope_compare)),
     ("drucker_proposal", "Draft a proposal from an engagement (format json, md, html or docx; the template follows the engagement type). Each sentence is tagged verified (with its source), assumption or question. md/html are refused while the text contains a deny-listed internal name; json always returns the violations.",
      {**EID, "format": f(enum=["json", "md", "html", "docx"], description="docx writes a Word file under the data folder and returns its path, size and sha256"),
       "denylist": f("array", items=f()), "template": f(enum=list(templates.TYPES), description="Proposal template; defaults to the engagement's own type")},
@@ -157,7 +161,7 @@ SPECS = [
     ("drucker_deliverable_save", "Create a deliverable or, with deliverable_id, change its name, kind, due date or acceptance criteria. Only the fields given change; criteria replaces the list and keeps what was already reviewed for the texts that stay.",
      {**EID, **BRIEF, "deliverable_id": f()}, ["engagement_id"], False, False,
      lambda a: review.save_deliverable(a["engagement_id"], a.get("name"), a.get("kind", ""), a.get("deliverable_id"),
-                                       **{k: a[k] for k in ("due", "criteria") if k in a})),
+                                       **{k: a[k] for k in ("due", "criteria", "hours") if k in a})),
     ("drucker_deliverable_delete", "Remove a deliverable with its versions and comments; the removal stays in the history.",
      DID, ["deliverable_id"], False, True, lambda a: review.delete_deliverable(a["deliverable_id"])),
     ("drucker_version_review", "Accept a version or ask for changes, with the ids of the acceptance criteria it meets and a note. Accepting also marks it as the version to deliver.",

@@ -2,7 +2,7 @@
 
 [Read in English](README.md)
 
-Drucker's Hoard, con el rótulo «Oficina de encargos» en la interfaz en castellano, guarda un expediente por encargo profesional y permite comparar cambios de alcance, preparar propuestas, revisar entregables y montar paquetes de entrega.
+Drucker's Hoard guarda un expediente por encargo profesional y permite comparar cambios de alcance, preparar propuestas, revisar entregables y montar paquetes de entrega.
 
 Los contactos siguen en People, los cobros en Ledger y los archivos de origen en Atlas. El expediente puede guardar referencias (`{app, id}`, una ruta o una URL) y el ZIP de entrega contiene los archivos locales seleccionados. Un cobro sin referencia a Ledger queda marcado como `manual`.
 
@@ -42,7 +42,19 @@ python3 -m venv .venv
 | Revisión | Compara lo pedido con cada versión recibida, criterio a criterio. Acepta una versión o pide cambios con una nota. Versiones de cada entregable con referencia de archivo (ruta, URL, archivo de Atlas o dirección de familia) y SHA-256 opcional. Si el archivo local existe, se calcula su hash. Los comentarios se anclan a una versión y, si se quiere, a una página, región, tramo de tiempo u objeto. Un comentario puede estar abierto, corregido en una versión posterior o marcado como «no se corrige». Se puede marcar una versión para entregar. Un comentario abierto queda obsoleto si hay una versión posterior con otro hash o se desconoce alguno de los dos. |
 | Paquete | Permite verificar sin generar un paquete. Comprueba los archivos locales, los hashes esperados, los formatos reconocidos, la autorización declarada de las fuentes, las instrucciones y los límites. Si se genera correctamente, escribe `manifest.json` y `package.zip` para ese identificador de paquete y ofrece la descarga del ZIP. Cada creación correcta conserva su propia descarga. |
 
-La interfaz está en castellano y en inglés (selector en la cabecera; se recuerda la elección).
+La lista de encargos está siempre a la izquierda, con su buscador, y los datos del encargo abierto a la derecha. Cada entregable puede llevar sus horas: el encargo suma las que quedan. La interfaz está en castellano y en inglés (selector en la cabecera; se recuerda la elección).
+
+## Preguntas desde otras apps
+
+- **¿Entra en lo acordado?** Un correo, una nota o un mensaje de cualquier app se compara con el alcance del encargo al que pertenece. La respuesta es sí, no o en parte, con lo que queda fuera y sus horas (`drucker_scope_check`). Si ningún encargo abierto habla de eso, lo dice.
+- Un encargo se entrega a otras apps como tareas con fecha y horas (`task/json`), así que un planificador puede decir si se llega a tiempo. También sale como informe en Markdown y como propuesta en Word.
+- Cualquier archivo de la familia se añade como versión de un entregable, y una dirección web como material del encargo.
+
+Encargos y entregables se ven al seleccionarlos y pulsar Espacio. Ctrl K busca y ofrece lo que se puede hacer con lo seleccionado.
+
+## Cambios propuestos por un agente
+
+Un agente puede proponer cambios en los datos, el alcance o los entregables de un encargo sin tocarlos. Se ven en su sitio, y tú guardas unos, descartas otros o deshaces los guardados. Si el dato ha cambiado mientras tanto, la propuesta lo avisa.
 
 ## Trabajo que nace de una decisión
 
@@ -92,7 +104,7 @@ El esquema de `drucker_engagement_save` enumera los campos de cada tipo de eleme
 - REST usa `/api/...`. Consulta la API en `/docs` o lee `/openapi.json`. La API rechaza las peticiones de modificación si el host de `Origin` del navegador difiere del indicado en `Host`. Crea el borrador con `POST /api/engagements/{id}/proposal`, descarga la propuesta en Markdown, HTML o DOCX con `GET /api/engagements/{id}/proposal.{ext}` y un paquete generado con `GET /api/packages/{id}/zip`.
 - MCP (stdio). Ejecuta `python -m drucker.mcp_server` con el mismo entorno virtual. El puente puede listar las herramientas de Drucker antes de arrancar la app. Las llamadas van a `POST /api/agent/call` con el token de la app. Usa `DRUCKER_URL` si cambias el puerto HTTP local y `DRUCKER_TOKEN_FILE` si cambias la ruta del token. La URL por defecto es `http://127.0.0.1:5246` y el fichero de token por defecto es `mcp-token` en la carpeta seleccionada por `DRUCKER_DATA` o en la carpeta de datos por defecto del repositorio. Si usas `--data-dir` al arrancar la app, apunta el puente a la misma carpeta. `GET /api/agent/tools` lista las herramientas de la app por HTTP.
 
-  Herramientas de Drucker. `drucker_engagements`, `drucker_engagement_get`, `drucker_engagement_save`, `drucker_item_save`, `drucker_item_delete`, `drucker_history`, `drucker_scope_compare`, `drucker_proposal`, `drucker_review`, `drucker_deliverable_save`, `drucker_version_add`, `drucker_comment_add`, `drucker_comment_status`, `drucker_deliver_select`, `drucker_package_verify`, `drucker_package`, `drucker_settings`, `drucker_example`, `drucker_bands_suggest`, `drucker_refs_resolve`, `drucker_synonyms`, `drucker_proposal_templates`, `drucker_scope_decide`, `drucker_change_orders`. Las herramientas de solo lectura declaran `readOnlyHint`. `drucker_item_delete` declara `destructiveHint`. `drucker_proposal` escribe un archivo con `docx`.
+  Herramientas de Drucker. `drucker_engagements`, `drucker_engagement_get`, `drucker_engagement_save`, `drucker_item_save`, `drucker_item_delete`, `drucker_history`, `drucker_scope_compare`, `drucker_proposal`, `drucker_review`, `drucker_deliverable_save`, `drucker_version_add`, `drucker_comment_add`, `drucker_comment_status`, `drucker_deliver_select`, `drucker_package_verify`, `drucker_package`, `drucker_settings`, `drucker_example`, `drucker_bands_suggest`, `drucker_refs_resolve`, `drucker_synonyms`, `drucker_proposal_templates`, `drucker_scope_decide`, `drucker_change_orders`, `drucker_scope_check`. Las propuestas usan `proposal_list`, `proposal_get`, `proposal_ready`, `proposal_decide` y `proposal_undo`. Las herramientas de solo lectura declaran `readOnlyHint`. `drucker_item_delete` declara `destructiveHint`. `drucker_proposal` escribe un archivo con `docx`.
 - Abrir por dirección. Los encargos, entregables, elementos y versiones guardadas tienen dirección de familia. El taller abre la vista y resalta el elemento. La revisión de un entregable elegible muestra resultados de la memoria central mediante el título guardado.
 - El panel y el lanzador comunes del copiloto usan `/api/copilot/*`. `window.hoardCopilot` informa de la página, pestaña, encargo y entregable activos cuando están disponibles. `/api/copilot/info` devuelve los metadatos locales y el último destino detectado; el lanzador comprueba el destino al abrir el panel. `DRUCKER_FAUSTUS_URL` o la variable común `HOARD_FAUSTUS_URL` permiten cambiar la URL del relé.
 

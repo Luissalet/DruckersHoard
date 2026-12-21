@@ -113,7 +113,7 @@ def _state(versions):
 def public_deliverable(conn, d):
     versions = _versions(conn, d["id"])
     to = next((v["n"] for v in versions if v["id"] == d["to_deliver_version_id"]), None)
-    return {"id": d["id"], "engagement_id": d["engagement_id"], "name": d["name"], "kind": d["kind"], "due": d["due"],
+    return {"id": d["id"], "engagement_id": d["engagement_id"], "name": d["name"], "kind": d["kind"], "due": d["due"], "hours": d["hours"],
             "criteria": db.loads(d["criteria"], []), "state": _state(versions), "versions": versions, "to_deliver": to,
             "latest": versions[-1]["n"] if versions else None}
 
@@ -130,6 +130,18 @@ def _due(value):
         return _date.fromisoformat(str(value)).isoformat()
     except ValueError:
         raise err("e.due") from None
+
+
+def _hours(value):
+    if value in (None, ""):
+        return None
+    try:
+        hours = float(value)
+    except (TypeError, ValueError):
+        raise err("e.hours_left") from None
+    if not 0 <= hours <= 10000:
+        raise err("e.hours_left")
+    return hours
 
 
 def _criteria(values, kept=()):
@@ -149,14 +161,14 @@ def _criteria(values, kept=()):
     return out
 
 
-def insert_deliverable(conn, engagement_id, name, kind="", due=None, criteria=None):
+def insert_deliverable(conn, engagement_id, name, kind="", due=None, criteria=None, hours=None):
     """Create a deliverable in the caller's transaction and return its id."""
     name = (name or "").strip()
     if not name:
         raise err("e.name_required")
     deliverable_id = db.new_id()
-    conn.execute("INSERT INTO deliverables(id,engagement_id,name,kind,due,criteria,created) VALUES(?,?,?,?,?,?,?)",
-                 (deliverable_id, engagement_id, name, kind or "", _due(due), db.dumps(_criteria(criteria or [])), db.now()))
+    conn.execute("INSERT INTO deliverables(id,engagement_id,name,kind,due,criteria,hours,created) VALUES(?,?,?,?,?,?,?,?)",
+                 (deliverable_id, engagement_id, name, kind or "", _due(due), db.dumps(_criteria(criteria or [])), _hours(hours), db.now()))
     conn.execute("UPDATE engagements SET updated=? WHERE id=?", (db.now(), engagement_id))
     db.log(conn, engagement_id, "create", "deliverable", deliverable_id, "h.del_added", {"name": name})
     return deliverable_id
@@ -165,12 +177,13 @@ def insert_deliverable(conn, engagement_id, name, kind="", due=None, criteria=No
 def set_brief(conn, deliverable_id, **fields):
     """Change the due date and/or the acceptance criteria of a deliverable in the caller's transaction."""
     d = _eng_of_deliverable(conn, deliverable_id)
-    old = {"due": d["due"], "criteria": db.loads(d["criteria"], [])}
+    old = {"due": d["due"], "criteria": db.loads(d["criteria"], []), "hours": d["hours"]}
     new = {**old, **({"due": _due(fields["due"])} if "due" in fields else {}),
-           **({"criteria": _criteria(fields["criteria"] or [], old["criteria"])} if "criteria" in fields else {})}
+           **({"criteria": _criteria(fields["criteria"] or [], old["criteria"])} if "criteria" in fields else {}),
+           **({"hours": _hours(fields["hours"])} if "hours" in fields else {})}
     changes = {key: [old[key], new[key]] for key in new if new[key] != old[key]}
     if changes:
-        conn.execute("UPDATE deliverables SET due=?, criteria=? WHERE id=?", (new["due"], db.dumps(new["criteria"]), deliverable_id))
+        conn.execute("UPDATE deliverables SET due=?, criteria=?, hours=? WHERE id=?", (new["due"], db.dumps(new["criteria"]), new["hours"], deliverable_id))
         db.log(conn, d["engagement_id"], "update", "deliverable", deliverable_id, "h.del_brief", {"name": d["name"]}, changes)
 
 
@@ -179,11 +192,12 @@ def breakdown(engagement_id, deliverables):
     if not isinstance(deliverables, list) or not deliverables or not all(isinstance(d, dict) for d in deliverables):
         raise err("e.breakdown")
     with db.connect() as conn:
-        conn.execute("BEGIN IMMEDIATE")
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         if not conn.execute("SELECT 1 FROM engagements WHERE id=?", (engagement_id,)).fetchone():
             raise not_found("e.not_found_eng", id=engagement_id)
         for d in deliverables:
-            insert_deliverable(conn, engagement_id, d.get("name"), d.get("kind", ""), d.get("due"), d.get("criteria"))
+            insert_deliverable(conn, engagement_id, d.get("name"), d.get("kind", ""), d.get("due"), d.get("criteria"), d.get("hours"))
         return {"engagement_id": engagement_id, "deliverables": deliverables_of(conn, engagement_id)}
 
 
@@ -229,7 +243,7 @@ def save_deliverable(engagement_id, name=None, kind="", deliverable_id=None, **b
                 db.log(conn, d["engagement_id"], "update", "deliverable", deliverable_id, "h.del_renamed", {"name": name or d["name"]})
             set_brief(conn, deliverable_id, **brief)
         else:
-            deliverable_id = insert_deliverable(conn, engagement_id, name, kind, brief.get("due"), brief.get("criteria"))
+            deliverable_id = insert_deliverable(conn, engagement_id, name, kind, brief.get("due"), brief.get("criteria"), brief.get("hours"))
     return desk(deliverable_id)
 
 
@@ -369,7 +383,7 @@ def desk(deliverable_id):
         warnings.append(texts.tr("r.w_unmet", n=to["n"], list="; ".join(unmet)))
     if held and held["outdated"]:
         warnings.append(texts.tr("r.w_basis", c=len(held["outdated"])))
-    return {"id": d["id"], "engagement_id": d["engagement_id"], "name": d["name"], "kind": d["kind"], "due": d["due"],
+    return {"id": d["id"], "engagement_id": d["engagement_id"], "name": d["name"], "kind": d["kind"], "due": d["due"], "hours": d["hours"],
             "criteria": criteria, "state": _state(versions), "basis": held, "versions": versions,
             "latest": latest, "to_deliver": to["n"] if to else None, "to_deliver_version_id": to["id"] if to else None,
             "comments": comments,

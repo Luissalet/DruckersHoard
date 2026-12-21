@@ -6,6 +6,7 @@ import os
 import sqlite3
 import uuid
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -68,8 +69,38 @@ def new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+_shared = ContextVar("drucker_shared_connection", default=None)
+
+
+@contextmanager
+def sandbox():
+    """One transaction that every call to :func:`connect` joins; an exception undoes all of it."""
+    with connect():
+        pass                                                 # the tables are there before the transaction starts
+    db = sqlite3.connect(data_dir() / "drucker.db", timeout=30, check_same_thread=False, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    token = None
+    try:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("BEGIN IMMEDIATE")
+        token = _shared.set(db)
+        yield db
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
+    finally:
+        if token is not None:
+            _shared.reset(token)
+        db.close()
+
+
 @contextmanager
 def connect():
+    if _shared.get() is not None:
+        yield _shared.get()
+        return
     db = sqlite3.connect(data_dir() / "drucker.db", timeout=30)
     db.row_factory = sqlite3.Row
     try:
@@ -77,7 +108,8 @@ def connect():
         db.executescript(SCHEMA)
         for alter in ("ALTER TABLE history ADD COLUMN msg TEXT",  # databases created before history messages were translatable
                       "ALTER TABLE engagements ADD COLUMN kind TEXT NOT NULL DEFAULT 'general'",  # ... and before the engagement type
-                      "ALTER TABLE deliverables ADD COLUMN due TEXT", "ALTER TABLE deliverables ADD COLUMN criteria TEXT"):
+                      "ALTER TABLE deliverables ADD COLUMN due TEXT", "ALTER TABLE deliverables ADD COLUMN criteria TEXT",
+                      "ALTER TABLE deliverables ADD COLUMN hours REAL"):
             try:
                 db.execute(alter)
             except sqlite3.OperationalError:

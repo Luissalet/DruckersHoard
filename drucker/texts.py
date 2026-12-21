@@ -83,6 +83,8 @@ M = {
     "h.basis_accepted": ("Corrected source taken as the new basis (proof {n})", "Fuente corregida aceptada como nueva base (prueba {n})"),
     # ---- errors
     "e.due": ("The date must be YYYY-MM-DD", "La fecha debe tener la forma AAAA-MM-DD"),
+    "e.hours_left": ("The hours must be a number from 0 to 10000", "Las horas tienen que ser un número de 0 a 10000"),
+    "e.nothing_asked": ("The text asks for nothing that can be compared", "El texto no pide nada que se pueda comparar"),
     "e.criteria": ("criteria must be a list of texts", "criteria debe ser una lista de textos"),
     "e.breakdown": ("deliverables must be a list of {{name, due, criteria}}", "deliverables debe ser una lista de {{name, due, criteria}}"),
     "e.outcome": ("outcome must be accepted or changes", "outcome debe ser accepted o changes"),

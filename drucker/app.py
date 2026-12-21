@@ -10,9 +10,10 @@ from fastapi import Body, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, attention, calibration, db, decisions, engagements, examples, family_memory, handoffs, links, package, proposal, review, scope, templates, texts, tools
+from . import __version__, attention, calibration, db, decisions, engagement_proposals, engagements, examples, family_materials, family_memory, handoffs, links, package, proposal, review, scope, templates, texts, tools
 from .errors import DruckerError, err
-from .hoard_link import fam_agenda, family
+from .hoard_link import agent_journal, fam_agenda, fam_gestures, fam_proposals, family
+from .hoard_link.agentkit import AppError
 from .hoard_link.copilot import install_copilot
 from .hoard_link.tokens import check_bearer, read_or_create_token
 
@@ -28,6 +29,11 @@ app = FastAPI(title="Drucker's Hoard", version=__version__, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 install_copilot(app, "drucker", str(db.data_dir()), app_name="Drucker's Hoard")
 family_memory.install(app)
+family_materials.install(app)
+proposals = engagement_proposals.create(tools.call)
+fam_proposals.install_fastapi(app, proposals)
+fam_gestures.install_fastapi(app, root=STATIC.parent)
+READS = {row["name"] for row in tools.catalogue() if row["annotations"]["readOnlyHint"]}
 fam_agenda.install_fastapi(app, attention.agenda)  # deadlines of the office in the family calendar
 
 
@@ -64,7 +70,7 @@ def health():
 # ---- agent route: the MCP bridge sends every tool call here with the token from the data folder
 @app.get("/api/agent/tools")
 def agent_tools():
-    return tools.catalogue()
+    return [*tools.catalogue(), *proposals.catalog()]
 
 
 @app.post("/api/agent/call")
@@ -72,8 +78,23 @@ def agent_call(request: Request, body: dict[str, Any] = Body(...)):
     if not check_bearer(request.headers.get("authorization"), token()):
         return JSONResponse({"ok": False, "error": texts.tr("e.bad_token")}, status_code=401)
     name = body.get("name") or body.get("tool")
+    given = dict(body.get("arguments") or {}) if isinstance(body.get("arguments") or {}, dict) else body["arguments"]
+    who = agent_journal.clean_identity(request.headers.get("x-agent-id") or body.get("agent") or body.get("caller"))
+    session = agent_journal.clean_identity(request.headers.get("x-agent-session") or body.get("session"), 120)
     try:
-        return {"ok": True, "tool": name, "result": tools.call(name, body.get("arguments") or {})}
+        if proposals.has_tool(name):
+            return {"ok": True, "tool": name, "result": proposals.call_tool(name, given, agent=who, session=session)}
+        if isinstance(given, dict) and name in tools.HANDLERS:
+            # A call that belongs to a proposal is rehearsed and kept apart: the engagement does not change yet.
+            lang = given.get("lang")
+            apart = proposals.plan(name, given, write=name not in READS, agent=who, session=session, mode=str(body.get("mode") or request.headers.get("x-hoard-mode") or ""),
+                                   proposal=agent_journal.clean_identity(body.get("proposal") or request.headers.get("x-hoard-proposal")), reason=str(body.get("reason") or "")[:300])
+            if apart is not None:
+                with texts.using(texts.norm(lang) if lang else None):
+                    return {"ok": True, "tool": name, "result": apart()}
+        return {"ok": True, "tool": name, "result": tools.call(name, given)}
+    except AppError as error:
+        return JSONResponse({"ok": False, "tool": name, "error": str(error), "code": getattr(error, "code", "error")}, status_code=getattr(error, "status", 400))
     except DruckerError as error:
         return JSONResponse({"ok": False, "tool": name, "error": str(error), **error.extra}, status_code=error.status)
 
@@ -237,7 +258,7 @@ def basis_accept(eid: str, position: int, body: dict = Body(default={})):
 
 @app.patch("/api/deliverables/{did}")
 def change_deliverable(did: str, body: dict = Body(...)):
-    return review.save_deliverable(None, body.get("name"), body.get("kind", ""), did, **{k: body[k] for k in ("due", "criteria") if k in body})
+    return review.save_deliverable(None, body.get("name"), body.get("kind", ""), did, **{k: body[k] for k in ("due", "criteria", "hours") if k in body})
 
 
 @app.delete("/api/deliverables/{did}")
