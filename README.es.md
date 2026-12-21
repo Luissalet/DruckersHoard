@@ -8,12 +8,26 @@ Los contactos siguen en People, los cobros en Ledger y los archivos de origen en
 
 ## Arrancar
 
-Python 3.11 o posterior. Abre la app desde el Hub o arráncala desde la raíz del repositorio. Los comandos usan la ruta del entorno virtual en Windows. En otros sistemas, usa `.venv/bin/python`. El extra `dev` instala las dependencias de pruebas.
+Python 3.11 o posterior. Para las pruebas, instala `".[dev]"`.
 
-```
+Windows:
+
+```powershell
+git clone https://github.com/Luissalet/DruckersHoard.git
+cd DruckersHoard
 python -m venv .venv
-.venv/Scripts/python -m pip install -e ".[dev]"
-.venv/Scripts/python -m drucker  # http://127.0.0.1:5246/
+.venv\Scripts\python -m pip install -e .
+.venv\Scripts\python -m drucker   # http://127.0.0.1:5246
+```
+
+Linux y macOS:
+
+```sh
+git clone https://github.com/Luissalet/DruckersHoard.git
+cd DruckersHoard
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m drucker   # http://127.0.0.1:5246
 ```
 
 `--port` cambia el puerto. `--data-dir` prevalece sobre `DRUCKER_DATA`. La carpeta de datos por defecto es `data/` en el repositorio y Git la ignora. Contiene `drucker.db` (SQLite), el `mcp-token` de la app, `packages/` y `proposals/`.

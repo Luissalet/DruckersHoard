@@ -8,12 +8,26 @@ Contacts stay in People, payments in Ledger and source files in Atlas. The engag
 
 ## Run
 
-Python 3.11 or later. Open the app from the Hub or run it from the repository root. The commands below use the Windows virtual environment path. Use `.venv/bin/python` on other systems. The `dev` extra installs the test dependencies.
+Python 3.11 or later. For the tests, install `".[dev]"`.
 
-```
+Windows:
+
+```powershell
+git clone https://github.com/Luissalet/DruckersHoard.git
+cd DruckersHoard
 python -m venv .venv
-.venv/Scripts/python -m pip install -e ".[dev]"
-.venv/Scripts/python -m drucker  # http://127.0.0.1:5246/
+.venv\Scripts\python -m pip install -e .
+.venv\Scripts\python -m drucker   # http://127.0.0.1:5246
+```
+
+Linux and macOS:
+
+```sh
+git clone https://github.com/Luissalet/DruckersHoard.git
+cd DruckersHoard
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m drucker   # http://127.0.0.1:5246
 ```
 
 `--port` changes the port. `--data-dir` overrides `DRUCKER_DATA`. The default data folder is `data/` in the repository and is ignored by Git. It holds `drucker.db` (SQLite), the app's `mcp-token`, `packages/` and `proposals/`.
