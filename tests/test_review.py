@@ -110,7 +110,7 @@ def test_exactly_one_version_to_deliver_and_warnings(desk):
     d = review.set_to_deliver(d["id"], 4)
     assert d["to_deliver"] == 4 and d["ready_to_deliver"] is True and d["warnings"] == []
     d = review.add_comment(d["versions"][3]["id"], "Bloquea")
-    assert d["ready_to_deliver"] is False and any("open comment" in w for w in d["warnings"])
+    assert d["ready_to_deliver"] is False and any("open comment" in w.lower() for w in d["warnings"])
     assert sum(1 for v in d["versions"] if v["n"] == d["to_deliver"]) == 1
     with pytest.raises(DruckerError):
         review.set_to_deliver(d["id"], 9)

@@ -70,7 +70,7 @@ const shortHash = (h) => (h ? h.slice(0, 10) + "…" : t("hash_unknown"));
 // ---------- shell
 function shell() {
   document.documentElement.lang = lang;
-  document.title = "Drucker’s Hoard · " + t("tagline");
+  document.title = "Drucker’s Hoard: " + t("tagline");
   document.getElementById("tagline").textContent = t("tagline");
   document.getElementById("nav").setAttribute("aria-label", t("sections"));
   document.querySelector(".lang").setAttribute("aria-label", t("lang"));
@@ -123,7 +123,7 @@ async function route() {
       }
       if (!await reviewView(d, revision) || !d) return;
       const target = version ? $('[data-version-id="' + CSS.escape(decodeURIComponent(id)) + '"]') : $("#deliverable-title");
-      markArrival(target, version ? d.name + " · " + t("version") + " " + version.n : d.name);
+      markArrival(target, version ? d.name + ", " + t("version") + " " + version.n : d.name);
       return;
     }
     if (page === "paquete") {
@@ -202,12 +202,12 @@ function engagementTable(list) {
 function attentionCard(tray) {
   if (!tray.items.length) return `<p class="muted" id="tray">${esc(t("tray_empty"))}</p>`;
   const tone = { overdue: "bad", soon: "warn", open: "" };
-  const line = (i) => `<li><a href="${esc(i.path.slice(1))}">${esc(i.title)}</a> <span class="chip ${tone[i.when]}">${esc(t("tk_" + i.kind))}${i.count ? " · " + i.count : ""}</span>
-    ${i.due ? `<span class="chip ${tone[i.when]}">${esc(i.when === "overdue" ? t("overdue") + " · " : "")}${esc(dateText(i.due))}</span>` : ""}
+  const line = (i) => `<li><a href="${esc(i.path.slice(1))}">${esc(i.title)}</a> <span class="chip ${tone[i.when]}">${esc(t("tk_" + i.kind))}${i.count ? ", " + i.count : ""}</span>
+    ${i.due ? `<span class="chip ${tone[i.when]}">${esc(i.when === "overdue" ? t("overdue") + ": " : "")}${esc(dateText(i.due))}</span>` : ""}
     ${i.amount ? `<span class="num">${esc(i.amount)} ${esc(i.currency)}</span>` : ""}${i.title === i.engagement ? "" : `<span class="muted small">${esc(i.engagement)}</span>`}</li>`;
-  const owed = Object.entries(tray.payments).map(([c, v]) => `${v} ${c}`).join(" · ");
+  const owed = Object.entries(tray.payments).map(([c, v]) => `${v} ${c}`).join(", ");
   const first = tray.items.slice(0, 6), rest = tray.items.slice(6);
-  return `<section id="tray" class="card" aria-labelledby="tray-title"><h2 id="tray-title">${esc(t("tray"))} <span class="muted small">${tray.items.length}${owed ? " · " + esc(t("owed")) + " " + esc(owed) : ""}</span></h2>
+  return `<section id="tray" class="card" aria-labelledby="tray-title"><h2 id="tray-title">${esc(t("tray"))} <span class="muted small">${tray.items.length}${owed ? ", " + esc(t("owed")) + " " + esc(owed) : ""}</span></h2>
     <ul class="plain tray">${first.map(line).join("")}</ul>${rest.length ? `<details><summary>${esc(t("tray_more"))} (${rest.length})</summary><ul class="plain tray">${rest.map(line).join("")}</ul></details>` : ""}</section>`;
 }
 const budgetText = (e) => (e.budget_min == null && e.budget_max == null ? "—" : `${e.budget_min ?? "?"}–${e.budget_max ?? "?"} ${esc(e.currency)}`);
@@ -280,7 +280,7 @@ async function fileView(id, revision = routeRevision) {
   const types = templateList.templates;
   main.innerHTML = `<p><a href="#/encargos">← ${esc(t("back"))}</a></p>
   <div class="detail-title"><h1 id="engagement-title" tabindex="-1">${esc(e.name)}</h1>${copyAddress("engagement", e.id)}</div>
-  <p class="intro">${[e.client_name, t("s_" + e.status), e.deliverables.length ? `${e.deliverables.filter((d) => d.state === "accepted").length}/${e.deliverables.length} ${t("accepted_of").toLowerCase()}` : ""].filter(Boolean).map(esc).join(" · ")}</p>
+  <p class="intro">${[e.client_name, t("s_" + e.status), e.deliverables.length ? `${e.deliverables.filter((d) => d.state === "accepted").length}/${e.deliverables.length} ${t("accepted_of").toLowerCase()}` : ""].filter(Boolean).map(esc).join(", ")}</p>
   <div id="basis">${basisCard(e.basis)}</div>
   <details class="card" id="head-box"><summary>${esc(t("eng_data"))}</summary><form id="head" class="grid">
     <label>${esc(t("name"))}<input name="name" value="${esc(e.name)}" required /></label>
@@ -482,7 +482,7 @@ async function synonymsEditor() {
   $("#syn-body").innerHTML = `<p class="muted small">${esc(t("syn_intro"))}</p>
     <p class="small"><strong>${esc(mine ? t("syn_for_eng") : t("syn_shared"))}</strong></p>
     <textarea id="syn-text" rows="4" placeholder="informe = reporte">${esc(toText(groups))}</textarea>
-    ${mine && shared.length ? `<p class="muted small">${esc(t("syn_shared"))}: ${esc(shared.map((x) => x.join(" = ")).join(" · "))}</p>` : ""}
+    ${mine && shared.length ? `<p class="muted small">${esc(t("syn_shared"))}: ${esc(shared.map((x) => x.join(" = ")).join(", "))}</p>` : ""}
     <div class="bar"><button type="button" id="syn-save">${esc(t("save"))}</button></div>`;
   $("#syn-save").onclick = guard(async () => {
     const parsed = lines($("#syn-text").value).map((l) => l.split("=").map((x) => x.trim()).filter(Boolean)).filter((g) => g.length > 1);
@@ -736,7 +736,7 @@ async function reviewView(initial = null, revision = routeRevision) {
     const vopts = d.versions.map((v) => `<option value="${v.id}">v${v.n}</option>`).join("");
     const latest = d.versions.at(-1);
     desk.innerHTML = `<div class="detail-title"><h2 id="deliverable-title" tabindex="-1">${esc(d.name)} ${stateChip(d.state)} ${d.ready_to_deliver ? `<span class="chip ok">${esc(t("ready_deliver"))}</span>` : `<span class="chip warn">${esc(t("not_ready_deliver"))}</span>`}</h2>${copyAddress("deliverable", d.id)} <button class="small" type="button" id="related-jump">${esc(t("related_short"))}</button></div>
-    <p class="muted"><a href="#/encargos/${pathId(d.engagement_id)}">${esc(pick.engagement?.name || t("pick_eng"))}</a>${d.due ? " · " + esc(t("due_f")) + " " + esc(dateText(d.due)) : ""}</p>
+    <p class="muted"><a href="#/encargos/${pathId(d.engagement_id)}">${esc(pick.engagement?.name || t("pick_eng"))}</a>${d.due ? ", " + esc(t("due_f")) + " " + esc(dateText(d.due)) : ""}</p>
     ${d.warnings.map((w) => `<div class="warnbox">${esc(w)}</div>`).join("")}
     ${criteriaCard(d)}
     <div id="basis">${basisCard(d.basis)}</div>

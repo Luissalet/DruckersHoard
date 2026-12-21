@@ -27,12 +27,12 @@ def test_scope_texts_are_spanish_with_lang_es_and_english_with_lang_en():
     es = scope.compare(agreement=AGREEMENT, request=REQUEST, lang="es")
     en = scope.compare(agreement=AGREEMENT, request=REQUEST, lang="en")
     t_es, t_en = texts_of(es), texts_of(en)
-    for phrase in ("Se solapa con un punto acordado", "Cambio de formato de salida", "Asumir", "Similitud determinista"):
+    for phrase in ("Se solapa con un punto acordado", "cambian de formato de salida", "Asumir", "Similitud determinista"):
         assert phrase in t_es
-    for phrase in ("Overlaps an agreed item", "Output format change", "Absorb", "Deterministic token"):
+    for phrase in ("Overlaps an agreed item", "change output format", "Absorb", "Deterministic token"):
         assert phrase in t_en
     assert not re.search(r"Overlaps|Output format|Absorb|Deterministic|Change order", t_es)
-    assert not re.search(r"Se solapa|Cambio de formato|Asumir|Similitud|Orden de cambio", t_en)
+    assert not re.search(r"Se solapa|cambian de formato|Asumir|Similitud|Orden de cambio", t_en)
     # machine fields are language-neutral
     strip = lambda r: [(i["id"], i["class"], i["effort"]["kind"], i["effort"]["hours"], i.get("recommended"),
                         [a["option"] for a in i.get("alternatives", [])]) for i in r["items"]]

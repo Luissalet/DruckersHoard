@@ -83,7 +83,7 @@ def test_a_corrected_source_marks_the_work_until_it_is_accepted(monkeypatch):
     monkeypatch.setattr(links, "call", owners)
     held = tools.call("drucker_basis_check", {"engagement_id": e["id"]})
     assert held["outdated"] == [1] and held["unavailable_apps"] == ["coase"] and held["items"][0]["state"] == "unavailable"
-    assert any("prueba" in w for w in review.desk(e["deliverables"][0]["id"], lang="es")["warnings"])
+    assert any("prueba" in w.lower() for w in review.desk(e["deliverables"][0]["id"], lang="es")["warnings"])
     assert "basis" in [i["kind"] for i in attention.attention()["items"]]
     monkeypatch.setattr(links, "call", lambda *a, **k: {"ok": False, "kind": "hub_down", "error": "", "data": None})
     assert tools.call("drucker_basis_check", {"engagement_id": e["id"]})["outdated"] == [1]
