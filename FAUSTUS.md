@@ -28,7 +28,7 @@ Cómo se usa en un encargo:
 
 Reglas para el agente: no copiar datos de otras apps, solo su referencia. Un cobro sin referencia a Ledger es `manual`. No presentar un rango de horas como presupuesto. No exportar una propuesta con nombres internos. Los datos de ejemplo (`drucker_example`) son inventados.
 
-Interfaz: Encargos (bandeja Por atender, buscador y filtro; pestañas Entregables, Alcance, Hitos, Preguntas, Decisiones, Materiales, Cobros, Horas reales, Supuestos, Órdenes de cambio, Referencias, Historial; selector de tipo de encargo), Comparar alcance, Propuesta, Revisión, Paquete. Castellano e inglés. Encargos a la izquierda y ficha a la derecha en todas las páginas. Tema común, claro y oscuro. Copiloto común en `/api/copilot/*`; `window.hoardCopilot.context` devuelve página, pestaña, encargo y entregable activos.
+Interfaz: Encargos (bandeja Por atender, buscador y filtro; pestañas Entregables, Alcance, Hitos, Preguntas, Decisiones, Materiales, Cobros, Horas reales, Supuestos, Órdenes de cambio, Referencias, Historial; selector de tipo de encargo), Comparar alcance, Propuesta, Revisión, Paquete. Castellano e inglés. Tema oscuro común con acento azul pizarra. Copiloto común en `/api/copilot/*`; `window.hoardCopilot.context` devuelve página, pestaña, encargo y entregable activos.
 
 Pruebas: `python -m pytest -q`, incluido el puente stdio contra un servidor real con token.
 
