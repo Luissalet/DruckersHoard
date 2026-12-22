@@ -7,10 +7,12 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import __version__
+from .hoard_link import bridge as family_bridge
 from .hoard_link import skills as family_skills
 from .tools import catalogue
 
@@ -21,7 +23,13 @@ def data_folder() -> Path:
     return Path(os.environ.get("DRUCKER_DATA") or Path(__file__).resolve().parents[1] / "data")
 
 
-def call_app(name, arguments):
+def caller(meta=None):
+    """Which agent and which conversation call, as the request says it or else the environment: each one's changes stay apart."""
+    with getattr(family_bridge, "called_by", nullcontext)(meta):
+        return family_bridge.agent_headers()
+
+
+def call_app(name, arguments, meta=None):
     base = os.environ.get("DRUCKER_URL", "http://127.0.0.1:5246").rstrip("/")
     parts = urlsplit(base)
     if parts.scheme != "http" or parts.hostname not in ("127.0.0.1", "localhost") or parts.username or parts.password:
@@ -39,7 +47,7 @@ def call_app(name, arguments):
     except (urllib.error.URLError, OSError, ValueError):
         raise RuntimeError(f"Drucker's Hoard is not running at {base}. Start it with: python -m drucker") from None
     request = urllib.request.Request(base + "/api/agent/call", json.dumps({"name": name, "arguments": arguments}).encode("utf-8"),
-                                     {"Content-Type": "application/json", "Authorization": "Bearer " + token}, method="POST")
+                                     {**caller(meta), "Content-Type": "application/json", "Authorization": "Bearer " + token}, method="POST")
     try:
         with opener.open(request, timeout=120) as r:
             return True, json.loads(r.read())["result"]
@@ -64,7 +72,7 @@ def handle(req):
         return SKILLS.extend(method, {"tools": catalogue()})
     if method == "tools/call":
         try:
-            ok, body = call_app(params.get("name"), params.get("arguments") or {})
+            ok, body = call_app(params.get("name"), params.get("arguments") or {}, params.get("_meta"))
         except RuntimeError as error:
             ok, body = False, {"error": str(error)}
         return {"content": [{"type": "text", "text": json.dumps(body, ensure_ascii=False)}], "isError": not ok}
