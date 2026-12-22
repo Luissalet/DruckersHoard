@@ -29,6 +29,7 @@ CREATE INDEX IF NOT EXISTS history_by_eng ON history(engagement_id, id);
 CREATE TABLE IF NOT EXISTS deliverables (
   id TEXT PRIMARY KEY, engagement_id TEXT NOT NULL REFERENCES engagements(id) ON DELETE CASCADE,
   name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '', to_deliver_version_id TEXT, created TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS deliverables_by_eng ON deliverables(engagement_id);
 CREATE TABLE IF NOT EXISTS versions (
   id TEXT PRIMARY KEY, deliverable_id TEXT NOT NULL REFERENCES deliverables(id) ON DELETE CASCADE,
   n INTEGER NOT NULL, file_ref TEXT NOT NULL, sha256 TEXT, hash_source TEXT NOT NULL DEFAULT 'none',
@@ -37,6 +38,7 @@ CREATE TABLE IF NOT EXISTS comments (
   id TEXT PRIMARY KEY, version_id TEXT NOT NULL REFERENCES versions(id) ON DELETE CASCADE,
   text TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', anchor TEXT, status TEXT NOT NULL DEFAULT 'open',
   fixed_in_version_id TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS comments_by_version ON comments(version_id);
 CREATE TABLE IF NOT EXISTS decision_reviews (
   decision_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
   comment_id TEXT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
@@ -71,6 +73,7 @@ def new_id() -> str:
 
 
 _shared = ContextVar("drucker_shared_connection", default=None)
+_prepared = {}                                               # path of a database -> its schema version once the tables are there
 
 
 @contextmanager
@@ -106,19 +109,28 @@ def connect():
     db.row_factory = sqlite3.Row
     try:
         db.execute("PRAGMA foreign_keys=ON")
-        db.executescript(SCHEMA)
-        for alter in ("ALTER TABLE history ADD COLUMN msg TEXT",  # databases created before history messages were translatable
-                      "ALTER TABLE engagements ADD COLUMN kind TEXT NOT NULL DEFAULT 'general'",  # ... and before the engagement type
-                      "ALTER TABLE deliverables ADD COLUMN due TEXT", "ALTER TABLE deliverables ADD COLUMN criteria TEXT",
-                      "ALTER TABLE deliverables ADD COLUMN hours REAL"):
-            try:
-                db.execute(alter)
-            except sqlite3.OperationalError:
-                pass
+        _prepare(db)
         with db:
             yield db
     finally:
         db.close()
+
+
+def _prepare(db):
+    """Create what is missing. A database already seen with the same schema version is left alone: most calls only read."""
+    path, version = str(data_dir() / "drucker.db"), db.execute("PRAGMA schema_version").fetchone()[0]
+    if version and _prepared.get(path) == version:
+        return
+    db.executescript(SCHEMA)
+    for alter in ("ALTER TABLE history ADD COLUMN msg TEXT",  # databases created before history messages were translatable
+                  "ALTER TABLE engagements ADD COLUMN kind TEXT NOT NULL DEFAULT 'general'",  # ... and before the engagement type
+                  "ALTER TABLE deliverables ADD COLUMN due TEXT", "ALTER TABLE deliverables ADD COLUMN criteria TEXT",
+                  "ALTER TABLE deliverables ADD COLUMN hours REAL"):
+        try:
+            db.execute(alter)
+        except sqlite3.OperationalError:
+            pass
+    _prepared[path] = db.execute("PRAGMA schema_version").fetchone()[0]
 
 
 def dumps(value) -> str:

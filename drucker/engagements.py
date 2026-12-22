@@ -75,14 +75,19 @@ def _items(conn, engagement_id, kind=None):
 
 
 def get(engagement_id):
-    from . import handoffs, review
     with db.connect() as conn:
-        e = _row_eng(_require(conn, engagement_id))
-        e["basis"] = handoffs.basis(conn, engagement_id)
-        items = _items(conn, engagement_id)
-        e["items"] = {k: [{n: v for n, v in i.items() if n != "_k"} for i in items if i["_k"] == k] for k in ITEM_KINDS}
-        e["deliverables"] = review.deliverables_of(conn, engagement_id)
-        e["history_count"] = conn.execute("SELECT COUNT(*) FROM history WHERE engagement_id=?", (engagement_id,)).fetchone()[0]
+        return read(conn, engagement_id)
+
+
+def read(conn, engagement_id):
+    """The whole engagement on a connection that is already open, for whoever goes through many of them."""
+    from . import handoffs, review
+    e = _row_eng(_require(conn, engagement_id))
+    e["basis"] = handoffs.basis(conn, engagement_id)
+    items = _items(conn, engagement_id)
+    e["items"] = {k: [{n: v for n, v in i.items() if n != "_k"} for i in items if i["_k"] == k] for k in ITEM_KINDS}
+    e["deliverables"] = review.deliverables_of(conn, engagement_id)
+    e["history_count"] = conn.execute("SELECT COUNT(*) FROM history WHERE engagement_id=?", (engagement_id,)).fetchone()[0]
     return e
 
 

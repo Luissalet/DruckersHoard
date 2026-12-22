@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import engagements, handoffs
+from . import db, engagements, handoffs
 
 SOON_DAYS = 7
 ORDER = ("overdue", "soon", "open", "later")
@@ -61,9 +61,10 @@ def attention(days=SOON_DAYS, include_later=False):
     payments of every engagement that is not closed. Nothing is written; overdue is worked out from the stored date."""
     today = date.today()
     items = []
-    for e in engagements.list_engagements():
-        if e["status"] != "closed":
-            items += _of(engagements.get(e["id"]), today, days)
+    listed = [e["id"] for e in engagements.list_engagements() if e["status"] != "closed"]
+    with db.connect() as conn:
+        for engagement_id in listed:
+            items += _of(engagements.read(conn, engagement_id), today, days)
     if not include_later:
         items = [i for i in items if i["when"] != "later"]
     items.sort(key=lambda i: (ORDER.index(i["when"]), i["due"] or "9999", i["title"]))
