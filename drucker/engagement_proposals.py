@@ -39,6 +39,8 @@ def apply(_ctx, ref, value):
         elif parts[0] == "deliverables":
             if len(parts) == 2 and missing:
                 review.delete_deliverable(parts[1])
+            elif len(parts) == 2 and review.bring_back(ref.id, parts[1]):
+                return f"deliverables/{parts[1]}"
             elif len(parts) == 2:
                 with db.connect() as conn:
                     return f"deliverables/{review.insert_deliverable(conn, ref.id, value.get('name'), value.get('kind') or '', value.get('due'), value.get('criteria'), value.get('hours'))}"
@@ -68,9 +70,17 @@ def label(doc, path):
 def create(call):
     store = fam_proposals.Proposals(db.data_dir(), app="drucker", ctx=lambda: None, sandbox=lambda _ctx: db.sandbox())
     store.kind("engagement", load=load, apply=apply, label=label, title=lambda _ctx, key: engagements.get(key)["name"], url=lambda key, _path: f"/#/encargos/{key}")
-    store.tools(call=lambda _ctx, name, arguments: call(name, arguments), things=_things, covers={"engagements", "items", "deliverables", "history"},
+    store.tools(call=lambda _ctx, name, arguments: call(name, arguments), things=_things, propose=_propose, covers={"engagements", "items", "deliverables", "history"},
                 rehearse={"drucker_engagement_save", "drucker_item_save", "drucker_item_delete", "drucker_deliverable_save", "drucker_deliverable_delete", "drucker_breakdown", "drucker_engagement_get"})
     return store
+
+
+def _propose(_ctx, name, arguments):
+    """Taking a deliverable out also takes its versions and comments, which the engagement does not show: it is one change, that can be undone."""
+    if name != "drucker_deliverable_delete":
+        return None
+    about = _things(name, arguments, None)
+    return {"uri": about[0], "changes": [{"path": f"deliverables/{arguments['deliverable_id']}", "op": "delete"}]} if about else None
 
 
 def _things(name, arguments, _result):

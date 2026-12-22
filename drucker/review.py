@@ -201,10 +201,34 @@ def breakdown(engagement_id, deliverables):
         return {"engagement_id": engagement_id, "deliverables": deliverables_of(conn, engagement_id)}
 
 
+_OWN = "version_id IN (SELECT id FROM versions WHERE deliverable_id=?)"
+#: what goes away with a deliverable, each table after the ones it hangs from
+_WITH_IT = (("deliverables", "id=?"), ("versions", "deliverable_id=?"), ("comments", _OWN), ("version_reviews", _OWN), ("returns", _OWN),
+            ("decision_reviews", f"comment_id IN (SELECT id FROM comments WHERE {_OWN})"))
+
+
+def bring_back(engagement_id, deliverable_id):
+    """A removed deliverable again, with its versions, comments and reviews. False when it was not removed here."""
+    with db.connect() as conn:
+        row = conn.execute("SELECT body FROM removed WHERE id=?", (deliverable_id,)).fetchone()
+        kept = db.loads(row["body"], {}) if row else {}
+        if not kept or kept["deliverables"][0]["engagement_id"] != engagement_id or conn.execute("SELECT 1 FROM deliverables WHERE id=?", (deliverable_id,)).fetchone():
+            return False
+        for table, _where in _WITH_IT:
+            for one in kept[table]:
+                if table == "decision_reviews" and not conn.execute("SELECT 1 FROM items WHERE id=?", (one["decision_id"],)).fetchone():
+                    continue
+                conn.execute(f"INSERT INTO {table}({', '.join(one)}) VALUES({', '.join('?' * len(one))})", tuple(one.values()))
+        conn.execute("DELETE FROM removed WHERE id=?", (deliverable_id,))
+    return True
+
+
 def delete_deliverable(deliverable_id):
     """Remove a deliverable with its versions and comments; the removal stays in the history of the engagement."""
     with db.connect() as conn:
         d = _eng_of_deliverable(conn, deliverable_id)
+        kept = {table: [dict(one) for one in conn.execute(f"SELECT * FROM {table} WHERE {where}", (deliverable_id,))] for table, where in _WITH_IT}
+        conn.execute("INSERT OR REPLACE INTO removed(id, body) VALUES(?,?)", (deliverable_id, db.dumps(kept)))
         conn.execute("DELETE FROM deliverables WHERE id=?", (deliverable_id,))
         db.log(conn, d["engagement_id"], "delete", "deliverable", deliverable_id, "h.del_removed", {"name": d["name"]})
     return {"deleted": deliverable_id, "engagement_id": d["engagement_id"]}
