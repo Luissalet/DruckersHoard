@@ -44,7 +44,7 @@ def test_health_and_token_file_created_at_start(client, data_dir):
 
 def test_ui_and_static_are_served(client):
     html = client.get("/").text
-    assert 'data-hoard-app="drucker"' in html and "eng-nav" in html
+    assert 'data-hoard-app="drucker"' in html and "Oficina de encargos" in html
     assert client.get("/static/app.js").status_code == 200 and client.get("/static/hoard-theme.css").status_code == 200
     assert client.get("/api/copilot/launcher.js").status_code == 200
     assert client.get("/api/copilot/info").status_code == 200
