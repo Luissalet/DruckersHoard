@@ -46,7 +46,8 @@ def test_a_message_is_compared_with_the_engagement_it_is_about(engagement):
 def test_things_show_and_give_what_other_apps_can_use(engagement, tmp_path):
     things = {(thing["kind"], thing["title"]): thing for thing in client.get("/api/family/things").json()["things"]}
     whole, model = things[("engagement", "Lámpara Alba")], things[("deliverable", "Modelo")]
-    assert client.get("/api/family/things/preview", params={"uri": whole["uri"]}).json()["blocks"]
+    shown = client.get("/api/family/things/preview", params={"uri": whole["uri"]}).json()["blocks"]
+    assert {fact["label"]["es"]: fact["value"] for fact in shown[0]["items"]}["Cliente"] == "Taller Norte"
     given = client.get("/api/family/material", params={"uri": whole["uri"], "type": "task/json"}).json()
     rows = (given.get("data") or given.get("json") or given)["tasks"]
     assert [(row["title"], row.get("hours")) for row in rows] == [("Modelo", 12), ("Renders", 5.5)]

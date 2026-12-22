@@ -65,7 +65,7 @@ def tasks(engagement) -> list[dict]:
 
 
 def _facts(*rows):
-    return fm.facts([{"label": {"es": es, "en": en}, "value": str(value)} for es, en, value in rows if value not in (None, "")])
+    return fm.facts([((es, en), value) for es, en, value in rows])
 
 
 def _budget(found) -> str:
