@@ -1,5 +1,6 @@
 import { TEXT } from "/static/i18n.js";
 import { hoardLinks } from "/api/family/uri-links.js";
+import { rowsInto } from "/api/family/fast.js";
 import { panel } from "/static/frame.js";
 
 const main = document.getElementById("main");
@@ -203,7 +204,7 @@ async function listView() {
   if (revision !== routeRevision) return;
   const owed = Object.entries(tray.payments).map(([c, v]) => `${number(v)} ${c}`).join(", ");
   frame({ title: esc(t("tray")), about: esc([tray.items.length || "", owed ? `${t("owed")} ${owed}` : ""].filter(Boolean).join(", ")),
-    body: `${attentionTable(tray)}<h2 class="band">${esc(t("engagements"))}</h2><div id="eng-list">${engagementTable(list)}</div>`,
+    body: `${attentionTable(tray)}<h2 class="band">${esc(t("engagements"))}</h2><div id="eng-list"></div>`,
     details: `<h2>${esc(t("new_eng"))}</h2><form id="new" class="sheet">
     <label class="h-dato"><span>${esc(t("name"))}</span><input name="name" required /></label><label class="h-dato"><span>${esc(t("client"))}</span><input name="client_name" /></label>
     <label class="h-dato"><span>${esc(t("budget_min"))}</span><input name="budget_min" type="number" min="0" step="any" /></label><label class="h-dato"><span>${esc(t("budget_max"))}</span><input name="budget_max" type="number" min="0" step="any" /></label>
@@ -211,6 +212,7 @@ async function listView() {
     <label class="tall">${esc(t("origin"))}<textarea name="origin" rows="4"></textarea></label>
     <div class="bar"><button class="h-btn h-btn-1">${esc(t("create"))}</button><button type="button" id="ex">${esc(t("load_example"))}</button></div></form>
     <p class="muted small">${esc(t("people_note"))}</p>` });
+  showEngagements(list);
   $("#ex").onclick = guard(async () => { const e = await api("/api/example/load", "POST"); location.hash = "#/encargos/" + e.id; });
   $("#new").onsubmit = guard(async (ev) => { ev.preventDefault(); const e = await api("/api/engagements", "POST", formBody(ev.target)); location.hash = "#/encargos/" + e.id; });
   stageRows();
@@ -223,14 +225,19 @@ const loadEngagements = () => api("/api/engagements?" + new URLSearchParams(Obje
 const dateText = (iso) => (iso ? new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso.slice(0, 10))) : "");
 const momentText = (iso) => new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 const stateChip = (state) => `<span class="chip ${{ accepted: "ok", changes: "bad", review: "warn" }[state] || ""}">${esc(t("ds_" + state))}</span>`;
+// Years of engagements: only the rows on screen are painted.
+let painted = null;
+function showEngagements(list) {
+  painted?.stop(); painted = null;
+  $("#eng-list").innerHTML = engagementTable(list);
+  if (list.length) painted = rowsInto($("#eng-list tbody"), list, engagementRow);
+}
 function engagementTable(list) {
   if (!list.length) return `<p class="muted">${esc(t(filters.query || filters.status ? "no_match" : "none"))}</p>`;
-  const work = (e) => (e.deliverables.total ? `${e.deliverables.accepted}/${e.deliverables.total}` : "—");
-  return `<div class="scroll"><table class="h-tabla"><thead><tr><th>${esc(t("name"))}</th><th>${esc(t("client"))}</th><th>${esc(t("status"))}</th><th class="h-num">${esc(t("accepted_of"))}</th><th class="h-num">${esc(t("next_due"))}</th><th class="h-num">${esc(t("budget"))}</th></tr></thead><tbody>
-  ${list.map((e) => `<tr class="click" data-hoard-thing="hoard://drucker/engagement/${pathId(e.id)}" data-hoard-type="task" data-hoard-title="${esc(e.name)}"><td><a href="#/encargos/${pathId(e.id)}">${esc(e.name)}</a></td><td data-label="${esc(t("client"))}">${esc(e.client_name || "—")}</td><td data-label="${esc(t("status"))}"><span class="chip">${esc(t("s_" + e.status))}</span></td>
-    <td class="h-num" data-label="${esc(t("accepted_of"))}">${work(e)}</td><td class="h-num" data-label="${esc(t("next_due"))}">${esc(dateText(e.deliverables.next_due) || "—")}</td><td class="h-num" data-label="${esc(t("budget"))}">${budgetText(e)}</td></tr>`).join("")}
-  </tbody></table></div>`;
+  return `<div class="scroll"><table class="h-tabla"><thead><tr><th>${esc(t("name"))}</th><th>${esc(t("client"))}</th><th>${esc(t("status"))}</th><th class="h-num">${esc(t("accepted_of"))}</th><th class="h-num">${esc(t("next_due"))}</th><th class="h-num">${esc(t("budget"))}</th></tr></thead><tbody></tbody></table></div>`;
 }
+const engagementRow = (e) => `<tr class="click" data-hoard-thing="hoard://drucker/engagement/${pathId(e.id)}" data-hoard-type="task" data-hoard-title="${esc(e.name)}"><td><a href="#/encargos/${pathId(e.id)}">${esc(e.name)}</a></td><td data-label="${esc(t("client"))}">${esc(e.client_name || "—")}</td><td data-label="${esc(t("status"))}"><span class="chip">${esc(t("s_" + e.status))}</span></td>
+    <td class="h-num" data-label="${esc(t("accepted_of"))}">${e.deliverables.total ? `${e.deliverables.accepted}/${e.deliverables.total}` : "—"}</td><td class="h-num" data-label="${esc(t("next_due"))}">${esc(dateText(e.deliverables.next_due) || "—")}</td><td class="h-num" data-label="${esc(t("budget"))}">${budgetText(e)}</td></tr>`;
 // What needs attention across the open engagements, each line one click from the exact item.
 function attentionTable(tray) {
   if (!tray.items.length) return `<p class="h-vacio" id="tray">${esc(t("tray_empty"))}</p>`;
