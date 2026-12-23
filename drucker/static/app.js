@@ -194,7 +194,7 @@ function engagementTable(list) {
   if (!list.length) return `<p class="muted">${esc(t(filters.query || filters.status ? "no_match" : "none"))}</p>`;
   const work = (e) => (e.deliverables.total ? `${e.deliverables.accepted}/${e.deliverables.total}` : "—");
   return `<div class="scroll"><table class="stack"><thead><tr><th>${esc(t("name"))}</th><th>${esc(t("client"))}</th><th>${esc(t("status"))}</th><th>${esc(t("accepted_of"))}</th><th>${esc(t("next_due"))}</th><th>${esc(t("budget"))}</th></tr></thead><tbody>
-  ${list.map((e) => `<tr class="click"><td><a href="#/encargos/${pathId(e.id)}">${esc(e.name)}</a></td><td data-label="${esc(t("client"))}">${esc(e.client_name || "—")}</td><td data-label="${esc(t("status"))}"><span class="chip">${esc(t("s_" + e.status))}</span></td>
+  ${list.map((e) => `<tr class="click" data-hoard-thing="hoard://drucker/engagement/${pathId(e.id)}" data-hoard-type="task" data-hoard-title="${esc(e.name)}"><td><a href="#/encargos/${pathId(e.id)}">${esc(e.name)}</a></td><td data-label="${esc(t("client"))}">${esc(e.client_name || "—")}</td><td data-label="${esc(t("status"))}"><span class="chip">${esc(t("s_" + e.status))}</span></td>
     <td class="num" data-label="${esc(t("accepted_of"))}">${work(e)}</td><td class="num" data-label="${esc(t("next_due"))}">${esc(dateText(e.deliverables.next_due) || "—")}</td><td class="num" data-label="${esc(t("budget"))}">${budgetText(e)}</td></tr>`).join("")}
   </tbody></table></div>`;
 }
@@ -279,7 +279,7 @@ async function fileView(id, revision = routeRevision) {
   const tabs = ["deliverables", "scope", "milestone", "question", "decision", "material", "payment", "effort", "assumption", "changes", "refs", "history"];
   const types = templateList.templates;
   main.innerHTML = `<p><a href="#/encargos">← ${esc(t("back"))}</a></p>
-  <div class="detail-title"><h1 id="engagement-title" tabindex="-1">${esc(e.name)}</h1>${copyAddress("engagement", e.id)}</div>
+  <div class="detail-title"><h1 id="engagement-title" tabindex="-1" data-hoard-thing="hoard://drucker/engagement/${pathId(e.id)}" data-hoard-type="task" data-hoard-title="${esc(e.name)}" data-hoard-drag="off">${esc(e.name)}</h1>${copyAddress("engagement", e.id)}</div>
   <p class="intro">${[e.client_name, t("s_" + e.status), e.deliverables.length ? `${e.deliverables.filter((d) => d.state === "accepted").length}/${e.deliverables.length} ${t("accepted_of").toLowerCase()}` : ""].filter(Boolean).map(esc).join(" · ")}</p>
   <div id="basis">${basisCard(e.basis)}</div>
   <details class="card" id="head-box"><summary>${esc(t("eng_data"))}</summary><form id="head" class="grid">
@@ -346,7 +346,7 @@ async function pane(e) {
   if (tab === "refs") return refsPane(e, el);
   if (tab === "deliverables") {
     const met = (d) => { const last = d.versions.at(-1)?.review; return last ? `${last.checked.length}/${d.criteria.length}` : d.criteria.length; };
-    el.innerHTML = (e.deliverables.map((d) => `<div class="card"><div class="detail-title"><a href="#/revision/${pathId(d.id)}"><strong>${esc(d.name)}</strong></a> ${stateChip(d.state)}
+    el.innerHTML = (e.deliverables.map((d) => `<div class="card" data-hoard-thing="hoard://drucker/deliverable/${pathId(d.id)}" data-hoard-type="document" data-hoard-title="${esc(d.name)}"><div class="detail-title"><a href="#/revision/${pathId(d.id)}"><strong>${esc(d.name)}</strong></a> ${stateChip(d.state)}
       ${d.due ? `<span class="chip">${esc(dateText(d.due))}</span>` : ""} ${d.criteria.length ? `<span class="chip">${esc(t("criteria"))} ${met(d)}</span>` : ""}
       <span class="chip">${d.versions.length ? "v" + d.latest : esc(t("no_ver"))}</span> ${d.to_deliver ? `<span class="chip ok">${esc(t("to_deliver"))}: v${d.to_deliver}</span>` : ""}
       ${d.versions.at(-1)?.returned?.status === "done" ? `<span class="chip ok">${esc(t("returned"))}</span>` : ""}</div></div>`).join("") || `<p class="muted">${esc(t("none"))}</p>`) +
@@ -735,7 +735,7 @@ async function reviewView(initial = null, revision = routeRevision) {
     if (!desk.isConnected || revision !== routeRevision) return false;
     const vopts = d.versions.map((v) => `<option value="${v.id}">v${v.n}</option>`).join("");
     const latest = d.versions.at(-1);
-    desk.innerHTML = `<div class="detail-title"><h2 id="deliverable-title" tabindex="-1">${esc(d.name)} ${stateChip(d.state)} ${d.ready_to_deliver ? `<span class="chip ok">${esc(t("ready_deliver"))}</span>` : `<span class="chip warn">${esc(t("not_ready_deliver"))}</span>`}</h2>${copyAddress("deliverable", d.id)} <button class="small" type="button" id="related-jump">${esc(t("related_short"))}</button></div>
+    desk.innerHTML = `<div class="detail-title"><h2 id="deliverable-title" tabindex="-1" data-hoard-thing="hoard://drucker/deliverable/${pathId(d.id)}" data-hoard-type="document" data-hoard-title="${esc(d.name)}" data-hoard-drag="off">${esc(d.name)} ${stateChip(d.state)} ${d.ready_to_deliver ? `<span class="chip ok">${esc(t("ready_deliver"))}</span>` : `<span class="chip warn">${esc(t("not_ready_deliver"))}</span>`}</h2>${copyAddress("deliverable", d.id)} <button class="small" type="button" id="related-jump">${esc(t("related_short"))}</button></div>
     <p class="muted"><a href="#/encargos/${pathId(d.engagement_id)}">${esc(pick.engagement?.name || t("pick_eng"))}</a>${d.due ? " · " + esc(t("due_f")) + " " + esc(dateText(d.due)) : ""}</p>
     ${d.warnings.map((w) => `<div class="warnbox">${esc(w)}</div>`).join("")}
     ${criteriaCard(d)}
