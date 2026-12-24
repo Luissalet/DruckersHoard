@@ -83,3 +83,4 @@ h3 { font-size: 15px; margin: 0 0 6px; }
 }
 .grid > .bar { grid-column: 1 / -1; margin: 4px 0 0; }
 td a.small { margin: 0 6px; }
+.bands input { width: 7em; }

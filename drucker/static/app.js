@@ -496,13 +496,13 @@ async function bandsEditor() {
   const st = await api("/api/settings");
   const rows = Object.entries(st.bands).flatMap(([fam, parts]) => Object.entries(parts).map(([part, [lo, hi]]) => {
     const custom = st.bands_custom?.[fam]?.[part];
-    return `<tr data-fam="${esc(fam)}" data-part="${esc(part)}"><td>${esc(t("bf_" + fam))}</td><td>${esc(t("bp_" + part))}</td>
-      <td><input type="number" min="0" step="any" class="lo" value="${esc(lo)}" aria-label="${esc(t("band_min"))}" /></td>
-      <td><input type="number" min="0" step="any" class="hi" value="${esc(hi)}" aria-label="${esc(t("band_max"))}" /></td>
+    return `<tr data-fam="${esc(fam)}" data-part="${esc(part)}"><td data-label="${esc(t("band_family"))}">${esc(t("bf_" + fam))}</td><td data-label="${esc(t("band_part"))}">${esc(t("bp_" + part))}</td>
+      <td data-label="${esc(t("band_min"))}"><input type="number" min="0" step="any" class="lo" value="${esc(lo)}" aria-label="${esc(t("band_min"))}" /></td>
+      <td data-label="${esc(t("band_max"))}"><input type="number" min="0" step="any" class="hi" value="${esc(hi)}" aria-label="${esc(t("band_max"))}" /></td>
       <td class="muted small">${custom ? esc(t("band_custom")) : esc(t("band_default"))} (${st.default_bands[fam][part].join("–")})</td></tr>`;
   })).join("");
   $("#bands-body").innerHTML = `<p class="muted small">${esc(t("bands_intro"))}</p>
-    <table class="bands"><thead><tr><th>${esc(t("band_family"))}</th><th>${esc(t("band_part"))}</th><th>${esc(t("band_min"))}</th><th>${esc(t("band_max"))}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="scroll"><table class="bands stack"><thead><tr><th>${esc(t("band_family"))}</th><th>${esc(t("band_part"))}</th><th>${esc(t("band_min"))}</th><th>${esc(t("band_max"))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="bar"><button type="button" id="bands-save">${esc(t("save_bands"))}</button><button type="button" id="bands-reset">${esc(t("reset_bands"))}</button>
     <button type="button" id="bands-suggest">${esc(t("bands_suggest"))}</button></div><div id="bands-sug"></div>`;
   $("#bands-suggest").onclick = guard(async () => {
