@@ -42,7 +42,7 @@ python3 -m venv .venv
 | Revisión | Compara lo pedido con cada versión recibida, criterio a criterio. Acepta una versión o pide cambios con una nota. Versiones de cada entregable con referencia de archivo (ruta, URL, archivo de Atlas o dirección de familia) y SHA-256 opcional. Si el archivo local existe, se calcula su hash. Los comentarios se anclan a una versión y, si se quiere, a una página, región, tramo de tiempo u objeto. Un comentario puede estar abierto, corregido en una versión posterior o marcado como «no se corrige». Se puede marcar una versión para entregar. Un comentario abierto queda obsoleto si hay una versión posterior con otro hash o se desconoce alguno de los dos. |
 | Paquete | Permite verificar sin generar un paquete. Comprueba los archivos locales, los hashes esperados, los formatos reconocidos, la autorización declarada de las fuentes, las instrucciones y los límites. Si se genera correctamente, escribe `manifest.json` y `package.zip` para ese identificador de paquete y ofrece la descarga del ZIP. Cada creación correcta conserva su propia descarga. |
 
-La lista de encargos está siempre a la izquierda, con su buscador, y los datos del encargo abierto a la derecha. Cada entregable puede llevar sus horas: el encargo suma las que quedan. La interfaz está en castellano y en inglés (selector en la cabecera; se recuerda la elección).
+La página Encargos tiene la lista con su buscador, y cada encargo sus datos y sus pestañas. Cada entregable puede llevar sus horas: el encargo suma las que quedan. La interfaz está en castellano y en inglés (selector en la cabecera; se recuerda la elección).
 
 ## Preguntas desde otras apps
 

@@ -1,5 +1,6 @@
 export const TEXT = {
   es: {
+    left: "Queda por hacer",
     find_eng: "Buscar encargo o cliente", all_states: "Todos", no_match: "Ningún encargo coincide con la búsqueda.", accepted_of: "Entregables aceptados", next_due: "Próxima entrega",
     tray: "Por atender", tray_empty: "Nada pendiente de atender.", tray_more: "Ver el resto", owed: "por cobrar", overdue: "vencido",
     tk_deliverable: "Entrega", tk_review: "Versión por revisar", tk_changes: "Cambios pedidos", tk_return: "Resultado por devolver", tk_basis: "Pruebas que han cambiado",
@@ -85,6 +86,7 @@ export const TEXT = {
     family_stopped: "La memoria central no está en marcha.", family_error: "La memoria central no ha podido contestar.",
   },
   en: {
+    left: "Left to do",
     find_eng: "Find an engagement or client", all_states: "All", no_match: "No engagement matches the search.", accepted_of: "Deliverables accepted", next_due: "Next delivery",
     tray: "Needs attention", tray_empty: "Nothing needs attention.", tray_more: "Show the rest", owed: "to collect", overdue: "overdue",
     tk_deliverable: "Delivery", tk_review: "Version to review", tk_changes: "Changes requested", tk_return: "Result to send back", tk_basis: "Proofs that changed",

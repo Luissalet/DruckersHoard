@@ -42,7 +42,7 @@ python3 -m venv .venv
 | Review | Compares what was requested with each version received, criterion by criterion. Accept a version or ask for changes with a note. Deliverable versions with file references (path, URL, Atlas file or family address) and optional SHA-256. A local file is hashed if it exists. Comments attach to a version and optionally to a page, region, time range or object. Comments can be open, fixed in a later version or marked won't fix. One version can be marked for delivery. Open comments become stale when there is a later version with a different hash or either hash is unknown. |
 | Package | Verify without creating a package. Checks cover local files, any expected hashes, recognised file formats, declared source authorisations, instructions and limitations. A successful build writes `manifest.json` and `package.zip` for that package ID and offers the ZIP for download. Each successful build keeps its own download. |
 
-The list of engagements stays on the left with its search, and the details of the open one on the right. Each deliverable can carry its hours: the engagement adds up what is left. UI text is in Spanish (Spain) and English (switch in the header; the choice is remembered).
+The Engagements page has the list with its search, and each engagement its details and its tabs. Each deliverable can carry its hours: the engagement adds up what is left. UI text is in Spanish (Spain) and English (switch in the header; the choice is remembered).
 
 ## Questions from other apps
 

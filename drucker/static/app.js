@@ -63,6 +63,8 @@ const fail = (e) => toast(e.message, true);
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { fail(e); } };
 const opts = (list, cur, labelFn = (x) => t("v_" + x)) => list.map((v) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(labelFn(v))}</option>`).join("");
 const lines = (s) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+const numberOrNull = (text) => (text === "" ? null : Number(text));
+const hoursText = (h) => `${h.toLocaleString(lang === "en" ? "en-GB" : "es-ES")} h`;
 const range = (h) => (h.max === h.min ? `${h.min}` : `${h.min}–${h.max}`) + " " + t("hours");
 const money = (m) => (m ? ` · ${m.min}–${m.max} ${esc(m.currency)}` : "");
 const shortHash = (h) => (h ? h.slice(0, 10) + "…" : t("hash_unknown"));
@@ -85,6 +87,7 @@ document.addEventListener("click", (e) => {
   if (b) { lang = b.dataset.lang; try { localStorage.setItem("drucker-lang", lang); } catch {} route(); }
 });
 window.addEventListener("hashchange", route);
+document.addEventListener("hoard-proposal-applied", () => route());
 
 async function route() {
   shell();
@@ -146,6 +149,9 @@ async function route() {
 
 async function engagementPicker(selected, onChange, extra = "") {
   const list = await api("/api/engagements");
+  // With a single open engagement there is nothing to choose.
+  const open = list.filter((e) => e.status !== "closed");
+  if (!selected && open.length === 1) selected = ctx.engagement = open[0].id;
   const html = `<label>${esc(t("pick_eng"))}<select id="eng"><option value="">${esc(t("select"))}</option>${list.map((e) => `<option value="${e.id}"${e.id === selected ? " selected" : ""}>${esc(e.name)}</option>`).join("")}</select></label>`;
   return { html, bind: () => $("#eng").addEventListener("change", (ev) => { ctx.engagement = ev.target.value || null; onChange(ev.target.value); }) };
 }
@@ -282,6 +288,7 @@ async function fileView(id, revision = routeRevision) {
   <div class="detail-title"><h1 id="engagement-title" tabindex="-1" data-hoard-thing="hoard://drucker/engagement/${pathId(e.id)}" data-hoard-type="task" data-hoard-title="${esc(e.name)}" data-hoard-drag="off">${esc(e.name)}</h1>${copyAddress("engagement", e.id)}</div>
   <p class="intro">${[e.client_name, t("s_" + e.status), e.deliverables.length ? `${e.deliverables.filter((d) => d.state === "accepted").length}/${e.deliverables.length} ${t("accepted_of").toLowerCase()}` : ""].filter(Boolean).map(esc).join(" · ")}</p>
   <div id="basis">${basisCard(e.basis)}</div>
+  <hoard-proposal uri="hoard://drucker/engagement/${pathId(e.id)}" lang="${lang}"></hoard-proposal>
   <details class="card" id="head-box"><summary>${esc(t("eng_data"))}</summary><form id="head" class="grid">
     <label>${esc(t("name"))}<input name="name" value="${esc(e.name)}" required /></label>
     <label>${esc(t("client"))}<input name="client_name" value="${esc(e.client_name)}" /></label>
@@ -346,17 +353,18 @@ async function pane(e) {
   if (tab === "refs") return refsPane(e, el);
   if (tab === "deliverables") {
     const met = (d) => { const last = d.versions.at(-1)?.review; return last ? `${last.checked.length}/${d.criteria.length}` : d.criteria.length; };
+    const left = e.deliverables.filter((d) => d.state !== "accepted").reduce((sum, d) => sum + (d.hours || 0), 0);
     el.innerHTML = (e.deliverables.map((d) => `<div class="card" data-hoard-thing="hoard://drucker/deliverable/${pathId(d.id)}" data-hoard-type="document" data-hoard-title="${esc(d.name)}"><div class="detail-title"><a href="#/revision/${pathId(d.id)}"><strong>${esc(d.name)}</strong></a> ${stateChip(d.state)}
-      ${d.due ? `<span class="chip">${esc(dateText(d.due))}</span>` : ""} ${d.criteria.length ? `<span class="chip">${esc(t("criteria"))} ${met(d)}</span>` : ""}
+      ${d.due ? `<span class="chip">${esc(dateText(d.due))}</span>` : ""} ${d.criteria.length ? `<span class="chip">${esc(t("criteria"))} ${met(d)}</span>` : ""} ${d.hours == null ? "" : `<span class="chip">${esc(hoursText(d.hours))}</span>`}
       <span class="chip">${d.versions.length ? "v" + d.latest : esc(t("no_ver"))}</span> ${d.to_deliver ? `<span class="chip ok">${esc(t("to_deliver"))}: v${d.to_deliver}</span>` : ""}
-      ${d.versions.at(-1)?.returned?.status === "done" ? `<span class="chip ok">${esc(t("returned"))}</span>` : ""}</div></div>`).join("") || `<p class="muted">${esc(t("none"))}</p>`) +
+      ${d.versions.at(-1)?.returned?.status === "done" ? `<span class="chip ok">${esc(t("returned"))}</span>` : ""}</div></div>`).join("") || `<p class="muted">${esc(t("none"))}</p>`) + (left ? `<p id="hours-left"><strong>${esc(t("left"))}: ${esc(hoursText(left))}</strong></p>` : "") +
       `<form id="split" class="card"><h3>${esc(t("split"))}</h3><p class="muted small">${esc(t("split_help"))}</p><div id="parts"></div>
       <div class="bar"><button type="button" id="more">${esc(t("split_more"))}</button><button class="primary">${esc(t("split_save"))}</button></div></form>`;
     const part = () => {
       const row = document.createElement("fieldset");
       row.className = "grid";
       row.innerHTML = `<legend class="sr-only">${esc(t("deliverable"))}</legend><label>${esc(t("name"))}<input name="name" required /></label><label>${esc(t("due_f"))}<input name="due" type="date" /></label>
-        <label>${esc(t("kind"))}<input name="kind" placeholder="pdf, glb…" /></label><label class="wide">${esc(t("criteria_lines"))}<textarea name="criteria" rows="2"></textarea></label>`;
+        <label>${esc(t("kind"))}<input name="kind" placeholder="pdf, glb…" /></label><label>${esc(t("hours_f"))}<input name="hours" type="number" min="0" step="any" /></label><label class="wide">${esc(t("criteria_lines"))}<textarea name="criteria" rows="2"></textarea></label>`;
       $("#parts").append(row);
       return row;
     };
@@ -364,7 +372,7 @@ async function pane(e) {
     $("#more").onclick = () => $("input", part()).focus();
     $("#split").onsubmit = guard(async (ev) => {
       ev.preventDefault();
-      const deliverables = $$("fieldset", ev.target).map((row) => ({ name: $("[name=name]", row).value, due: $("[name=due]", row).value || null, kind: $("[name=kind]", row).value, criteria: lines($("[name=criteria]", row).value) }));
+      const deliverables = $$("fieldset", ev.target).map((row) => ({ name: $("[name=name]", row).value, due: $("[name=due]", row).value || null, kind: $("[name=kind]", row).value, hours: numberOrNull($("[name=hours]", row).value), criteria: lines($("[name=criteria]", row).value) }));
       await api(`/api/engagements/${e.id}/deliverables`, "POST", { deliverables });
       toast(t("saved")); await fileView(e.id);
     });
@@ -681,7 +689,7 @@ function criteriaCard(d) {
       ${d.basis && last.review ? `<button type="button" id="give-back">${esc(t(back?.status === "done" ? "return_again" : "return_result"))}</button>` : ""}</div></form>
       ${back ? `<p class="small" role="status"><span class="chip ${back.status === "done" ? "ok" : "warn"}">${esc(t(back.status === "done" ? "returned" : "return_failed"))}</span> ${back.result ? linkedText(back.result.uri + (back.result.locator ? "#" + back.result.locator : "")) : esc(back.code || "")}</p>` : ""}` : "";
   return `<section class="card" aria-labelledby="brief-title"><h2 id="brief-title">${esc(t("requested"))}</h2>${table}${review}
-    <details><summary>${esc(t("edit_brief"))}</summary><form id="brief" class="grid"><label>${esc(t("name"))}<input name="name" value="${esc(d.name)}" required /></label><label>${esc(t("due_f"))}<input name="due" type="date" value="${esc(d.due || "")}" /></label>
+    <details><summary>${esc(t("edit_brief"))}</summary><form id="brief" class="grid"><label>${esc(t("name"))}<input name="name" value="${esc(d.name)}" required /></label><label>${esc(t("due_f"))}<input name="due" type="date" value="${esc(d.due || "")}" /></label><label>${esc(t("hours_f"))}<input name="hours" type="number" min="0" step="any" value="${d.hours ?? ""}" /></label>
     <label class="wide">${esc(t("criteria_lines"))}<textarea name="criteria" rows="4">${esc(d.criteria.map((c) => c.text).join("\n"))}</textarea></label>
     <div class="bar"><button class="primary">${esc(t("save"))}</button><button type="button" class="danger" id="del-del">${esc(t("delete"))}</button></div></form></details></section>`;
 }
@@ -689,7 +697,7 @@ function bindCriteria(d, last, draw) {
   $("#brief").onsubmit = guard(async (ev) => {
     ev.preventDefault();
     const f = ev.target;
-    await draw(await api("/api/deliverables/" + pathId(d.id), "PATCH", { name: f.name.value, due: f.due.value || null, criteria: lines(f.criteria.value) }));
+    await draw(await api("/api/deliverables/" + pathId(d.id), "PATCH", { name: f.name.value, due: f.due.value || null, hours: numberOrNull(f.hours.value), criteria: lines(f.criteria.value) }));
     toast(t("saved"));
   });
   $("#del-del").onclick = guard(async () => {
